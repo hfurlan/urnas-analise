@@ -2,6 +2,7 @@ package br.com.urna.repository;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,13 +17,38 @@ public class CargaRepository {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Cria a execucao no estado EXECUTANDO e devolve o id gerado. O indice
+     * unico parcial uq_carga_execucao_unica_ativa garante que o insert falhe
+     * quando outra execucao esteja EXECUTANDO, inclusive em outra instancia
+     * da aplicacao conectada ao mesmo banco.
+     */
     public long criarExecucao(int ano, String turnos, String camadas, String ufs, int totalArquivos) {
-        jdbc.update("""
-                insert into carga_execucao (ano, turnos, camadas, ufs, estado, arquivos_totais)
-                values (?, ?, ?, ?, 'EXECUTANDO', ?)
-                """, ano, turnos, camadas, ufs, totalArquivos);
-        Long id = jdbc.queryForObject("select max(id) from carga_execucao", Long.class);
-        return id == null ? 0L : id;
+        try {
+            Long id = jdbc.queryForObject("""
+                    insert into carga_execucao (ano, turnos, camadas, ufs, estado, arquivos_totais)
+                    values (?, ?, ?, ?, 'EXECUTANDO', ?)
+                    returning id
+                    """, Long.class, ano, turnos, camadas, ufs, totalArquivos);
+            return id == null ? 0L : id;
+        } catch (DuplicateKeyException e) {
+            throw new IllegalStateException("ja existe uma carga em execucao", e);
+        }
+    }
+
+    /** Marca como ABORTADA toda execucao que ficou EXECUTANDO sem processo vivo. */
+    public int abortarExecucoesOrfas() {
+        return jdbc.update("""
+                update carga_execucao set estado = 'ABORTADA', atualizado_em = now()
+                where estado = 'EXECUTANDO'
+                """);
+    }
+
+    /** Detalhe de uma execucao pelo id, ou null se inexistente. */
+    public Map<String, Object> detalheExecucao(long execucaoId) {
+        List<Map<String, Object>> linhas = jdbc.queryForList(
+                "select * from carga_execucao where id = ?", execucaoId);
+        return linhas.isEmpty() ? null : linhas.getFirst();
     }
 
     public void encerrarExecucao(long execucaoId, String estado) {

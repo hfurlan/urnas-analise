@@ -41,6 +41,16 @@ curl -X POST 'http://localhost:8080/api/relatorios/gerar?escopo=2026'
 
 O relatório HTML fica em `http://localhost:8080/relatorios/arquivos/{id}/index.html`.
 
+## Cliente de Postgres
+
+O compose também sobe o Adminer, cliente web de banco, em `http://localhost:8081`.
+Ao abrir, use servidor `postgres`, usuário `urnas`, senha `urnas` e banco `urnas`
+(o campo "Sistema" fica em PostgreSQL). Para subi-lo isoladamente:
+
+```bash
+docker compose up -d adminer
+```
+
 ## Endpoints da API
 
 Base: `http://localhost:8080`. Todos os corpos de requisição e respostas são JSON,
@@ -55,11 +65,12 @@ e checkpoint próprios), então "retomar" é apenas iniciar de novo.
 | Endpoint | Descrição |
 |---|---|
 | `POST /api/carga/catalogo/atualizar?ano=` | Varre o catálogo CKAN do TSE (datasets `resultados-{ano}`, `resultados-{ano}-boletim-de-urna`, além dos slugs variáveis descobertos por busca: transmitidos, GEDAI, correspondências) e grava/atualiza o inventário de recursos em `carga_arquivo`. Retorna `{ano, recursos}` com o total de recursos catalogados. Deve ser o primeiro passo antes de qualquer carga. |
-| `POST /api/carga/iniciar` | Inicia a carga assíncrona. Corpo opcional: `{"ano", "turnos": [1,2], "camadas": ["csv","bu"], "ufs": ["SP"]}`. Sem filtros, processa todas as camadas na ordem configurada (`csv → correspondencia → gedai → bu → transmitidos → rdv-vota → log`) e todos os arquivos do ano. Ao concluir sem parada, reconstrói as dimensões e atualiza as visões materializadas. Retorna `{execucao (id), ano, camadas}`. Rejeita (`400`) se já houver carga em execução. |
-| `POST /api/carga/retomar` | Mesmos parâmetros de `/iniciar`; reexecuta a carga aproveitando os checkpoints, ou seja, pula arquivos já ingeridos e retoma os que estavam baixando/pendentes. |
+| `POST /api/carga/iniciar` | Inicia a carga assíncrona em background: responde `202 Accepted` imediatamente com `{execucao (id), ano, camadas}` e header `Location: /api/carga/execucoes/{id}` (o processamento roda em thread dedicada, sem manter a conexão HTTP aberta). Corpo opcional: `{"ano", "turnos": [1,2], "camadas": ["csv","bu"], "ufs": ["SP"]}`. Sem filtros, processa todas as camadas na ordem configurada (`csv → correspondencia → gedai → bu → transmitidos → rdv-vota → log`) e todos os arquivos do ano. Ao concluir sem parada, reconstrói as dimensões e atualiza as visões materializadas. Arquivos já `INGERIDO` são pulados (retomada barata); rejeita com `409` se já houver carga em execução (garantia também em nível de banco, válida entre instâncias). |
+| `POST /api/carga/retomar` | Mesmos parâmetros e contrato (`202`) de `/iniciar`; reexecuta a carga aproveitando os checkpoints: pula arquivos já ingeridos, reutiliza zips `BAIXADO` ainda presentes localmente e tenta novamente os que estavam em erro. |
 | `POST /api/carga/parar` | Solicita parada cooperativa da carga em execução (o pipeline conclui o arquivo corrente e marca a execução como `PARADA`). Retorna `{parada: true}`. |
 | `GET /api/carga/status` | Painel operacional: `{executando, execucoes (10 últimas com estado/progresso), inventario (arquivos por camada/estado), rejeitados (20 últimos downloads/ingestões falhos)}`. |
-| `POST /api/carga/reiniciar` | Zona destrutiva: apaga dados para reprocessar. Corpo obrigatório `{"confirmar": true, "escopo": "camada" ou "eleicao", "camada": "<codigo>", "ano":}`. `escopo=camada` limpa apenas os dados da camada informada naquele ano; `escopo=eleicao` limpa tudo do ano. Retorna `400` sem `confirmar=true`, com escopo inválido ou com carga em execução. |
+| `GET /api/carga/execucoes/{id}` | Detalhe de uma execução específica (alvo do `Location` retornado por `/iniciar`): linha de `carga_execucao` com estado e progresso; `404` se o id não existir. |
+| `POST /api/carga/reiniciar` | Zona destrutiva: apaga dados para reprocessar. Corpo obrigatório `{"confirmar": true, "escopo": "camada" ou "eleicao", "camada": "<codigo>", "ano":}`. `escopo=camada` limpa apenas os dados da camada informada naquele ano; `escopo=eleicao` limpa tudo do ano. Retorna `400` sem `confirmar=true` ou com escopo inválido, e `409` com carga em execução. |
 
 Exemplos:
 

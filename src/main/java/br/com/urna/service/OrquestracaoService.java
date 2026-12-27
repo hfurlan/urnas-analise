@@ -2,6 +2,7 @@ package br.com.urna.service;
 
 import br.com.urna.domain.ArquivoCatalogo;
 import br.com.urna.domain.Camada;
+import br.com.urna.domain.EstadoArquivo;
 import br.com.urna.repository.CargaRepository;
 import br.com.urna.repository.CatalogoRepository;
 import java.io.InputStream;
@@ -13,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 /**
@@ -32,6 +32,7 @@ public class OrquestracaoService {
     private final TransmitidosIngestaoService transmitidos;
     private final DimensaoService dimensao;
     private final ResumoService resumo;
+    private final CargaDisparador disparador;
 
     private final AtomicBoolean pararSolicitado = new AtomicBoolean(false);
     private volatile boolean executando = false;
@@ -41,7 +42,7 @@ public class OrquestracaoService {
     public OrquestracaoService(CatalogoRepository catalogo, CargaRepository carga, DownloadService download,
                               CsvIngestaoService csv, BuIngestaoService bu,
                               TransmitidosIngestaoService transmitidos, DimensaoService dimensao,
-                              ResumoService resumo,
+                              ResumoService resumo, CargaDisparador disparador,
                               @Value("${urna.ordem-camadas:csv,correspondencia,gedai,bu,transmitidos,rdv-vota,log}")
                               String ordemCamadas) {
         this.catalogo = catalogo;
@@ -52,16 +53,20 @@ public class OrquestracaoService {
         this.transmitidos = transmitidos;
         this.dimensao = dimensao;
         this.resumo = resumo;
+        this.disparador = disparador;
         this.ordemCamadas = List.of(ordemCamadas.split(","));
     }
 
+    /**
+     * O insert de carga_execucao no estado EXECUTANDO disputa um indice unico
+     * parcial no banco: alem do guard em memoria, duas instancias da aplicacao
+     * nao conseguem manter execucoes simultaneas.
+     */
     public synchronized long iniciar(int ano, List<Integer> turnos, List<String> camadas,
                                     List<String> ufs) {
         if (executando) {
             throw new IllegalStateException("ja existe uma carga em execucao");
         }
-        executando = true;
-        pararSolicitado.set(false);
         List<String> camadasFinais = camadas == null || camadas.isEmpty()
                 ? ordemCamadas : camadas;
         String turnosTexto = turnos == null ? "" : turnos.toString();
@@ -69,12 +74,13 @@ public class OrquestracaoService {
         long execucao = carga.criarExecucao(ano, turnosTexto,
                 String.join(",", camadasFinais), ufs == null ? null : String.join(",", ufs),
                 arquivos.size());
-        executarAsync(execucao, ano, turnos, ufs, arquivos);
+        executando = true;
+        pararSolicitado.set(false);
+        disparador.disparar(() -> executar(execucao, ano, turnos, ufs, arquivos));
         return execucao;
     }
 
-    @Async("cargaExecutor")
-    void executarAsync(long execucao, int ano, List<Integer> turnos, List<String> ufs,
+    private void executar(long execucao, int ano, List<Integer> turnos, List<String> ufs,
                         List<ArquivoCatalogo> arquivos) {
         int concluidos = 0;
         String estadoFinal = "CONCLUIDA";
@@ -131,6 +137,9 @@ public class OrquestracaoService {
             throw new IllegalStateException("arquivo indisponivel para ingestao");
         }
         atual = catalogo.listarPorArquivoId(arquivo.id()).getFirst();
+        if (atual.estado() == EstadoArquivo.INGERIDO) {
+            return; // ja concluido em execucao anterior: retomada pula
+        }
         Path local = Path.of(atual.arquivoLocal());
         try (InputStream in = Files.newInputStream(local)) {
             Camada camada = atual.camada();
@@ -150,6 +159,9 @@ public class OrquestracaoService {
     }
 
     public void retomar(int ano, List<Integer> turnos, List<String> camadas, List<String> ufs) {
+        // Retomada e um novo inicio: os arquivos INGERIDO sao pulados em
+        // processar, os BAIXADO reutilizam o zip local quando existe e os
+        // ERRO (ex.: marca d'agua de disco) voltam a ser tentados.
         iniciar(ano, turnos, camadas, ufs);
     }
 
@@ -160,6 +172,10 @@ public class OrquestracaoService {
         resposta.put("inventario", catalogo.resumoInventario());
         resposta.put("rejeitados", carga.resumoRejeitados(20));
         return resposta;
+    }
+
+    public Map<String, Object> detalheExecucao(long execucaoId) {
+        return carga.detalheExecucao(execucaoId);
     }
 
     public Map<String, Object> reiniciar(boolean confirmar, String escopo, String camada, int ano) {
