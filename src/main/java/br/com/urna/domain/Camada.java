@@ -1,13 +1,12 @@
 package br.com.urna.domain;
 
-/** Camadas de carga reconhecidas pelo pipeline. */
+/** Camadas de carga reconhecidas; a ordem de declaracao e a ordem de execucao da carga. */
 public enum Camada {
     CSV("csv"),
     CORRESPONDENCIA("correspondencia"),
     GEDAI("gedai"),
     BU("bu"),
     TRANSMITIDOS("transmitidos"),
-    RDV_VOTA("rdv-vota"),
     LOG("log");
 
     private final String codigo;

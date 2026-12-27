@@ -106,7 +106,7 @@ exemplo, correspondências não efetivadas).
 - `carga_arquivo`: um recurso por linha, com `estado`
   (`DESCOBERTO → BAIXANDO → BAIXADO → INGERIDO`, ou `ERRO`), bytes, checksum
   sha512 calculado, caminho local e classificação (camada/tipo/UF/turno);
-- `carga_execucao`: execuções com camadas/UFs/turnos, progresso e estado final
+- `carga_execucao`: execuções com ano, progresso e estado final
   (`CONCLUIDA`, `PARADA`, `CONCLUIDA_COM_ERROS`);
 - `carga_checkpoint`: um por arquivo (retomada);
 - `carga_metadado`: cabeçalhos CSV detectados e resumos de ingestão;

@@ -41,6 +41,7 @@ class MigracoesIntegracaoTest extends PostgresTestSupport {
 
     @Test
     void visoesMaterializadasExistemEAceitamRefresh() {
+        limparTabelasDeDados(); // o Postgres e compartilhado com as demais suites
         for (String visao : List.of("mv_resumo_cargo_uf", "mv_resumo_candidato_munzona",
                 "mv_resumo_comparecimento", "mv_resumo_bu_cargo_uf", "mv_resumo_origem")) {
             jdbc.update("refresh materialized view " + visao);

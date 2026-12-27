@@ -15,7 +15,7 @@ src/main/java/br/com/urna
 ├── integration  # cliente CKAN do portal do TSE
 ├── repository   # JDBC: inventário, execuções, COPY, achados
 └── service       # catálogo, download, ingestores (CSV/BU/LOG/RDV),
-                  # orquestração, resumos e rotinas de análise
+                  # carga, resumos e rotinas de análise
 ```
 
 Documentação de estrutura dos arquivos do TSE: `docs/estrutura-arquivos.md`.
@@ -28,7 +28,7 @@ docker compose up -d
 mvn spring-boot:run
 
 curl -X POST 'http://localhost:8080/api/carga/catalogo/atualizar?ano=2026'
-curl -X POST http://localhost:8080/api/carga/iniciar -H 'Content-Type: application/json' -d '{"ano": 2026}'
+curl -X POST 'http://localhost:8080/api/carga/iniciar?ano=2026'
 curl http://localhost:8080/api/carga/status
 ```
 
@@ -59,32 +59,17 @@ exceto o relatório HTML servido estaticamente. O ano padrão em toda a API é `
 ### Carga — `/api/carga`
 
 Controla o pipeline de ingestão (catálogo → download → ingestão → dimensões/resumos).
-As cargas rodam em background e são idempotentes por arquivo (cada arquivo tem estado
-e checkpoint próprios), então "retomar" é apenas iniciar de novo.
+A carga é sempre completa (todas as camadas, UFs e turnos do ano), roda em background
+e é idempotente por arquivo, então "retomar" é apenas iniciar de novo.
 
 | Endpoint | Descrição |
 |---|---|
 | `POST /api/carga/catalogo/atualizar?ano=` | Varre o catálogo CKAN do TSE (datasets `resultados-{ano}`, `resultados-{ano}-boletim-de-urna`, além dos slugs variáveis descobertos por busca: transmitidos, GEDAI, correspondências) e grava/atualiza o inventário de recursos em `carga_arquivo`. Retorna `{ano, recursos}` com o total de recursos catalogados. Deve ser o primeiro passo antes de qualquer carga. |
-| `POST /api/carga/iniciar` | Inicia a carga assíncrona em background: responde `202 Accepted` imediatamente com `{execucao (id), ano, camadas}` e header `Location: /api/carga/execucoes/{id}` (o processamento roda em thread dedicada, sem manter a conexão HTTP aberta). Corpo opcional: `{"ano", "turnos": [1,2], "camadas": ["csv","bu"], "ufs": ["SP"]}`. Sem filtros, processa todas as camadas na ordem configurada (`csv → correspondencia → gedai → bu → transmitidos → rdv-vota → log`) e todos os arquivos do ano. Ao concluir sem parada, reconstrói as dimensões e atualiza as visões materializadas. Arquivos já `INGERIDO` são pulados (retomada barata); rejeita com `409` se já houver carga em execução (garantia também em nível de banco, válida entre instâncias). |
-| `POST /api/carga/retomar` | Mesmos parâmetros e contrato (`202`) de `/iniciar`; reexecuta a carga aproveitando os checkpoints: pula arquivos já ingeridos, reutiliza zips `BAIXADO` ainda presentes localmente e tenta novamente os que estavam em erro. |
+| `POST /api/carga/iniciar?ano=` | Inicia ou retoma a carga completa em background: responde `202 Accepted` imediatamente com `{execucao (id), ano}` e header `Location: /api/carga/execucoes/{id}`. Processa todos os arquivos do ano ainda não ingeridos, na ordem `csv → correspondencia → gedai → bu → transmitidos`; arquivos `INGERIDO` são ignorados, zips já baixados são reutilizados e os que estavam em erro são tentados de novo. Se todos os arquivos forem ingeridos, reconstrói as dimensões e atualiza as visões materializadas. Rejeita com `409` se já houver carga em execução (garantia também em nível de banco, válida entre instâncias). |
 | `POST /api/carga/parar` | Solicita parada cooperativa da carga em execução (o pipeline conclui o arquivo corrente e marca a execução como `PARADA`). Retorna `{parada: true}`. |
 | `GET /api/carga/status` | Painel operacional: `{executando, execucoes (10 últimas com estado/progresso), inventario (arquivos por camada/estado), rejeitados (20 últimos downloads/ingestões falhos)}`. |
 | `GET /api/carga/execucoes/{id}` | Detalhe de uma execução específica (alvo do `Location` retornado por `/iniciar`): linha de `carga_execucao` com estado e progresso; `404` se o id não existir. |
-| `POST /api/carga/reiniciar` | Zona destrutiva: apaga dados para reprocessar. Corpo obrigatório `{"confirmar": true, "escopo": "camada" ou "eleicao", "camada": "<codigo>", "ano":}`. `escopo=camada` limpa apenas os dados da camada informada naquele ano; `escopo=eleicao` limpa tudo do ano. Retorna `400` sem `confirmar=true` ou com escopo inválido, e `409` com carga em execução. |
-
-Exemplos:
-
-```bash
-# só segundo turno, apenas camadas de BU, só SP
-curl -X POST http://localhost:8080/api/carga/iniciar \
-  -H 'Content-Type: application/json' \
-  -d '{"ano": 2026, "turnos": [2], "camadas": ["bu"], "ufs": ["SP"]}'
-
-# limpar e recarregar a camada bu de 2026
-curl -X POST http://localhost:8080/api/carga/reiniciar \
-  -H 'Content-Type: application/json' \
-  -d '{"confirmar": true, "escopo": "camada", "camada": "bu", "ano": 2026}'
-```
+| `POST /api/carga/reiniciar?confirmar=true` | Zona destrutiva: apaga todos os dados carregados, de todos os anos, inclusive inventário e histórico de execuções (exige atualizar o catálogo antes da próxima carga). Retorna `400` sem `confirmar=true` e `409` com carga em execução. |
 
 ### Análise — `/api/analise`
 

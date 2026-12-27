@@ -5,7 +5,6 @@ import java.util.Map;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Persistencia de execucoes, checkpoints, metadados e rejeitados. */
 @Repository
@@ -23,13 +22,13 @@ public class CargaRepository {
      * quando outra execucao esteja EXECUTANDO, inclusive em outra instancia
      * da aplicacao conectada ao mesmo banco.
      */
-    public long criarExecucao(int ano, String turnos, String camadas, String ufs, int totalArquivos) {
+    public long criarExecucao(int ano, int totalArquivos) {
         try {
             Long id = jdbc.queryForObject("""
-                    insert into carga_execucao (ano, turnos, camadas, ufs, estado, arquivos_totais)
-                    values (?, ?, ?, ?, 'EXECUTANDO', ?)
+                    insert into carga_execucao (ano, estado, arquivos_totais)
+                    values (?, 'EXECUTANDO', ?)
                     returning id
-                    """, Long.class, ano, turnos, camadas, ufs, totalArquivos);
+                    """, Long.class, ano, totalArquivos);
             return id == null ? 0L : id;
         } catch (DuplicateKeyException e) {
             throw new IllegalStateException("ja existe uma carga em execucao", e);
@@ -101,56 +100,20 @@ public class CargaRepository {
                 """, limite);
     }
 
-    /** Apaga os dados ingeridos de uma camada e reseta seus arquivos para DESCOBERTO. */
-    @Transactional
-    public void reiniciarCamada(String camada, int ano) {
-        List<String> tabelas = List.of(
-                "bruto_votacao_secao", "bruto_votacao_candidato_munzona", "bruto_votacao_partido_munzona",
-                "bruto_detalhe_votacao_munzona", "bruto_detalhe_votacao_secao", "bruto_relatorio_totalizacao",
-                "bruto_historico_totalizacao", "bruto_gedai_log", "bruto_correspondencia",
-                "boletim_urna", "bu_voto", "urna_log_evento", "urna_log_resumo", "rdv_metrica_urna");
-        for (String tabela : tabelas) {
-            jdbc.update("delete from " + tabela + " where arquivo_id in (select id from carga_arquivo "
-                    + "where camada = ? and ano = ?)", camada, ano);
-        }
-        jdbc.update("delete from boletim_urna where id in (select b.id from boletim_urna b "
-                + "join carga_arquivo a on a.id = b.arquivo_id where a.camada = ? and a.ano = ?)", camada, ano);
+    /**
+     * Apaga tudo: dados ingeridos, dimensoes, achados/relatorios, inventario e
+     * execucoes. Um unico truncate, pois ha chaves estrangeiras entre as tabelas.
+     */
+    public void apagarTudo() {
         jdbc.update("""
-                delete from carga_checkpoint where arquivo_id in
-                    (select id from carga_arquivo where camada = ? and ano = ?)
-                """, camada, ano);
-        jdbc.update("""
-                delete from carga_rejeitado where arquivo_id in
-                    (select id from carga_arquivo where camada = ? and ano = ?)
-                """, camada, ano);
-        jdbc.update("""
-                delete from carga_metadado where arquivo_id in
-                    (select id from carga_arquivo where camada = ? and ano = ?)
-                """, camada, ano);
-        jdbc.update("""
-                update carga_arquivo set estado = 'DESCOBERTO', bytes = null, checksum_sha512 = null,
-                        arquivo_local = null, erro = null
-                where camada = ? and ano = ?
-                """, camada, ano);
-    }
-
-    /** Apaga tudo de uma eleicao (dados ingeridos, inventario e achados/relatorios). */
-    @Transactional
-    public void reiniciarEleicao(int ano) {
-        String[] tabelas = {
-                "bu_voto", "boletim_urna", "urna_log_evento", "urna_log_resumo", "rdv_metrica_urna",
-                "bruto_votacao_secao", "bruto_votacao_candidato_munzona", "bruto_votacao_partido_munzona",
-                "bruto_detalhe_votacao_munzona", "bruto_detalhe_votacao_secao", "bruto_relatorio_totalizacao",
-                "bruto_historico_totalizacao", "bruto_gedai_log", "bruto_correspondencia",
-                "candidato", "partido", "municipio", "zona", "secao", "aptos",
-                "analise_achado", "relatorio"};
-        for (String tabela : tabelas) {
-            jdbc.update("truncate table " + tabela + " restart identity");
-        }
-        jdbc.update("delete from carga_checkpoint");
-        jdbc.update("delete from carga_rejeitado");
-        jdbc.update("delete from carga_metadado");
-        jdbc.update("delete from carga_arquivo where ano = ?", ano);
-        jdbc.update("delete from carga_execucao where ano = ?", ano);
+                truncate table
+                    bu_voto, boletim_urna, urna_log_evento, urna_log_resumo, rdv_metrica_urna,
+                    bruto_votacao_secao, bruto_votacao_candidato_munzona, bruto_votacao_partido_munzona,
+                    bruto_detalhe_votacao_munzona, bruto_detalhe_votacao_secao, bruto_relatorio_totalizacao,
+                    bruto_historico_totalizacao, bruto_gedai_log, bruto_correspondencia,
+                    candidato, partido, municipio, zona, secao, aptos,
+                    analise_achado, relatorio,
+                    carga_checkpoint, carga_rejeitado, carga_metadado, carga_arquivo, carga_execucao
+                """);
     }
 }

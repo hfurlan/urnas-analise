@@ -20,7 +20,7 @@ public class DimensaoService {
 
         jdbc.update("""
                 insert into municipio (cd_municipio, uf, nm_municipio)
-                select distinct cd_municipio, uf, max(nm_municipio)
+                select cd_municipio, uf, max(nm_municipio)
                 from (
                     select cd_municipio, uf, nm_municipio from bruto_votacao_secao
                     union all
@@ -29,6 +29,7 @@ public class DimensaoService {
                     select cd_municipio, uf, nm_municipio from bruto_detalhe_votacao_secao
                 ) u
                 where cd_municipio is not null and uf is not null
+                group by cd_municipio, uf
                 """);
 
         jdbc.update("""
@@ -66,7 +67,7 @@ public class DimensaoService {
 
         jdbc.update("""
                 insert into partido (nr_partido, sg_partido, nm_partido)
-                select distinct nr_partido, max(sg_partido), null
+                select nr_partido, max(sg_partido), null
                 from (
                     select nr_partido, sg_partido from bruto_votacao_secao
                     union all
@@ -75,6 +76,7 @@ public class DimensaoService {
                     select nr_partido, sg_partido from bruto_votacao_partido_munzona
                 ) u
                 where nr_partido is not null
+                group by nr_partido
                 """);
 
         jdbc.update("""

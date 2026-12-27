@@ -43,32 +43,23 @@ Gedai, correspondências) e grava o inventário em `carga_arquivo`.
 
 ## 4. Executar a carga
 
-Carga completa (todas as camadas, na ordem CSV → correspondências → Gedai →
-BU → transmitidos):
+A carga é sempre completa: todas as camadas (CSV → correspondências → Gedai →
+BU → transmitidos), UFs e turnos do ano.
 
 ```bash
-curl -X POST http://localhost:8080/api/carga/iniciar \
-  -H 'Content-Type: application/json' \
-  -d '{"ano": 2026}'
+curl -X POST 'http://localhost:8080/api/carga/iniciar?ano=2026'
 ```
 
 A chamada é assíncrona: responde imediatamente `202 Accepted` com o corpo
-`{execucao (id), ano, camadas}` e o header `Location` apontando para
+`{execucao (id), ano}` e o header `Location` apontando para
 `GET /api/carga/execucoes/{id}`, onde o estado (`EXECUTANDO` →
 `CONCLUIDA`/`PARADA`/`CONCLUIDA_COM_ERROS`/`ABORTADA`) e o progresso
 (`arquivos_concluidos`/`arquivos_totais`) podem ser acompanhados até o fim.
 Uma nova tentativa de carga enquanto uma execução está `EXECUTANDO` recebe
-`409` (o banco garante execução única ativa via índice parcial em
+`409` (o banco garante execução única ativa via índice único parcial em
 `carga_execucao`, válido mesmo para mais de uma instância da aplicação).
 Execuções que ficam `EXECUTANDO` por queda da aplicação são marcadas
 `ABORTADA` na inicialização seguinte.
-Carga parcial para iteração rápida (por exemplo, só uma UF nos CSVs e no BU):
-
-```bash
-curl -X POST http://localhost:8080/api/carga/iniciar \
-  -H 'Content-Type: application/json' \
-  -d '{"ano": 2026, "camadas": ["csv", "bu"], "ufs": ["MG"], "turnos": [1]}'
-```
 
 Acompanhe o progresso:
 
@@ -80,8 +71,8 @@ curl http://localhost:8080/api/carga/execucoes/1     # detalhe de uma execucao
 O status mostra execuções, inventário por camada/estado e rejeitados recentes.
 
 Além das tabelas de controle, cada etapa da carga emite logs de aplicação:
-início da execução (com ano/turnos/camadas/UFs e total de arquivos), início e
-fim de cada camada, início/conclusão de cada arquivo com progresso
+início da execução (com ano e total de arquivos pendentes),
+início/conclusão de cada arquivo com progresso
 `concluidos/total`, downloads iniciados/retomados/concluídos e erros com
 stack trace (falha HTTP, checksum divergente, espaço em disco insuficiente,
 falha de ingestão). Os logs vão para o console e para
@@ -97,7 +88,7 @@ Quais tabelas cada etapa popula, e por quê, está detalhado na seção 5.
 
 ## 5. Tabelas populadas pela carga
 
-Todas as tabelas abaixo são criadas pelas migrações Flyway (V1 a V9) na
+Todas as tabelas abaixo são criadas pelas migrações Flyway (V1 a V10) na
 primeira execução. A carga é idempotente por arquivo: antes de gravar, cada
 ingestor apaga as linhas daquele `arquivo_id` e reinsere, e a gravação de
 boletins usa upsert por chave natural, então reexecutar um arquivo nunca
@@ -108,7 +99,7 @@ duplica dados.
 | Tabela | Quando é atualizada | Por quê |
 |---|---|---|
 | `carga_arquivo` | catálogo (`/api/carga/catalogo/atualizar`) e a cada mudança de estado na execução | Inventário dos recursos do CKAN (um por `resource_id`, com camada/tipo/UF/turno classificados). O estado (`DESCOBERTO → BAIXADO → INGERIDO`/`ERRO`) é o mecanismo de retomada: a execução pula o que já está ingerido. |
-| `carga_execucao` | início e fim de cada carga | Uma linha por execução, com camadas/UFs/turnos, contadores de progresso e estado final (`CONCLUIDA`, `PARADA`, `CONCLUIDA_COM_ERROS`, `ABORTADA`) — é o que `/api/carga/status` e `/api/carga/execucoes/{id}` exibem. O índice único parcial `uq_carga_execucao_unica_ativa` (V9) impede duas execuções `EXECUTANDO` ao mesmo tempo, em qualquer quantidade de instâncias da aplicação. |
+| `carga_execucao` | início e fim de cada carga | Uma linha por execução, com ano, contadores de progresso e estado final (`CONCLUIDA`, `PARADA`, `CONCLUIDA_COM_ERROS`, `ABORTADA`) — é o que `/api/carga/status` e `/api/carga/execucoes/{id}` exibem. O índice único parcial `uq_carga_execucao_unica_ativa` (V10) impede duas execuções `EXECUTANDO` ao mesmo tempo, em qualquer quantidade de instâncias da aplicação. |
 | `carga_checkpoint` | após a ingestão confirmada de cada arquivo | Checkpoint por arquivo gravando o contexto pós-ingestão; complementa a retomada. |
 | `carga_metadado` | durante a ingestão | Guarda cabeçalhos CSV detectados e resumos por arquivo (boletins/votos/linhas/entradas), permitindo auditoria sem reler os zips. |
 | `carga_rejeitado` | quando uma linha/entrada não pode ser ingerida | Registra rejeições defensivas com motivo (`zip-sem-csv`, `linha-bweb-sem-chave`, `bu-json-estrutura-nao-mapeada`, `rdv-sem-momentos-reconhecidos` etc.) para inspeção posterior sem interromper a carga. |
@@ -134,7 +125,7 @@ duplica dados.
 
 | Tabela | Quem atualiza | Por quê |
 |---|---|---|
-| `partido`, `candidato`, `municipio`, `zona`, `secao`, `aptos` | `DimensaoService.reconstruir`, executado automaticamente quando a carga conclui sem parada | Dimensões normalizadas derivadas das brutas (truncadas e reinseridas a cada reconstrução). Permitem navegação analítica por candidato/município/seção sem agregações repetidas. |
+| `partido`, `candidato`, `municipio`, `zona`, `secao`, `aptos` | `DimensaoService.reconstruir`, executado automaticamente quando a carga conclui sem parada nem erros | Dimensões normalizadas derivadas das brutas (truncadas e reinseridas a cada reconstrução). Permitem navegação analítica por candidato/município/seção sem agregações repetidas. |
 | Visões materializadas `mv_resumo_cargo_uf`, `mv_resumo_candidato_munzona`, `mv_resumo_comparecimento`, `mv_resumo_bu_cargo_uf`, `mv_resumo_origem` | `POST /api/resumo/atualizar` (executado ao fim da carga concluída, antes das rotinas de análise e na geração de relatório) | Agregados consultáveis pelos endpoints `/api/resumo/*`; `mv_resumo_origem` já materializa o cruzamento CSV × BU com a coluna `diferenca_csv_bu`. |
 | `analise_achado` | `POST /api/analise/{rotina}/executar` | Cada rotina apaga os achados anteriores dela mesma e reinsere os recalculados; é a tabela lida por `/api/analise/achados`. |
 | `relatorio` | `POST /api/relatorios/gerar` | Registro do consolidado com os caminhos dos artefatos `relatorio.json`, `achados.csv` e `index.html` gravados em `reports/{id}/`. |
@@ -142,45 +133,31 @@ duplica dados.
 Notas de ordem e dependências:
 
 - o catálogo precede tudo (a execução lê `carga_arquivo`);
-- a ordem padrão das camadas (`csv → correspondencia → gedai → bu → transmitidos`) existe porque dimensões, MVs e rotinas derivam das brutas, e `mv_resumo_origem` só faz sentido com CSV e BU carregados;
-- cargas **parciais** (por camada/UF/turno), paradas e retomadas não reconstroem dimensões nem refazem as MVs automaticamente: chame `POST /api/resumo/atualizar` (e, se necessário, recarregue a camada `csv` completa antes de uma reconstrução de dimensões) para os resumos refletirem o estado atual.
-
-### O que cada escopo de reinicialização apaga
-
-| Escopo | Apaga | Preserva |
-|---|---|---|
-| `camada` | Linhas das tabelas de dados (`bruto_*`, `boletim_urna`, `bu_voto`, `urna_log_*`, `rdv_metrica_urna`) cujo `arquivo_id` pertence à camada+ano; checkpoints/metadados/rejeitados desses arquivos; reseta os respectivos `carga_arquivo` para `DESCOBERTO` | Dados de outras camadas, dimensões, MVs, `analise_achado` e `relatorio`. As MVs ficam obsoletas até o próximo `/api/resumo/atualizar`. |
-| `eleicao` | `truncate` de todas as tabelas de dados, dimensões, `analise_achado` e `relatorio`; checkpoints/metadados/rejeitados e as linhas de `carga_arquivo`/`carga_execucao` do ano | Arquivos HTML/JSON/CSV já gerados em `reports/` permanecem no disco (as linhas de `relatorio` são truncadas, mas os arquivos não são apagados). |
+- a ordem das camadas (`csv → correspondencia → gedai → bu → transmitidos`) é fixa, dada pelo enum `Camada`;
+- cargas paradas ou concluídas com erros não reconstroem dimensões nem refazem as MVs: chame `/api/carga/iniciar` de novo até concluir ou, para ver resumos do que já foi carregado, `POST /api/resumo/atualizar`.
 
 ## 6. Parar e retomar
 
 ```bash
 curl -X POST http://localhost:8080/api/carga/parar      # parada cooperativa
-curl -X POST http://localhost:8080/api/carga/retomar -H 'Content-Type: application/json' -d '{"ano": 2026}'
+curl -X POST 'http://localhost:8080/api/carga/iniciar?ano=2026'   # retoma
 ```
 
-A parada é cooperativa: o arquivo em curso termina e nada é baixado duas
-vezes. A retomada pula tudo que já está `INGERIDO`/`BAIXADO` e continua pelos
-`DESCOBERTO`. Paradas, retomadas e cargas parciais não reconstroem dimensões
-nem MVs (ver seção 5); a reconstrução acontece apenas quando a carga conclui
-sem parada.
+A parada é cooperativa: o arquivo em curso termina. Para retomar, basta iniciar
+de novo: arquivos `INGERIDO` são ignorados, zips já baixados são reutilizados e
+os arquivos em `ERRO` são tentados novamente.
 
-## 7. Reiniciar (escopo camada ou eleição inteira)
-
-Reiniciar exige confirmação explícita; apaga dados e checkpoints do escopo e
-recria o estado inicial (detalhe do que cada escopo apaga na seção 5):
+## 7. Reiniciar do zero
 
 ```bash
-# apenas uma camada
-curl -X POST http://localhost:8080/api/carga/reiniciar \
-  -H 'Content-Type: application/json' \
-  -d '{"confirmar": true, "escopo": "camada", "camada": "csv", "ano": 2026}'
-
-# tudo da eleição
-curl -X POST http://localhost:8080/api/carga/reiniciar \
-  -H 'Content-Type: application/json' \
-  -d '{"confirmar": true, "escopo": "eleicao", "ano": 2026}'
+curl -X POST 'http://localhost:8080/api/carga/reiniciar?confirmar=true'
 ```
+
+Apaga todos os dados carregados, de todos os anos: tabelas de dados, dimensões,
+`analise_achado`, `relatorio`, inventário e histórico de execuções. Depois é
+preciso atualizar o catálogo (seção 3) antes de carregar de novo. Os arquivos já
+gerados em `reports/` permanecem no disco, e as MVs ficam obsoletas até a próxima
+carga ou `POST /api/resumo/atualizar`.
 
 ## 8. Resumos e análise
 
@@ -223,10 +200,7 @@ http://localhost:8080/relatorios/arquivos/{id}/index.html
   downloads são bloqueados quando o livre cai abaixo do limite, marcando os
   arquivos pendentes com erro `espaco-em-disco-insuficiente` para retomada
   posterior (a execução continua pelos arquivos já baixados);
-- camadas podem ser carregadas separadamente quando o disco apertar: comece
-  por `csv`, depois `bu`, `transmitidos`; RDV/VOTA entram pelos pacotes
-  transmitidos e geram apenas métricas agregadas;
-- a ordem de camadas é configurável em `urna.ordem-camadas`.
+- RDV/VOTA entram pelos pacotes transmitidos e geram apenas métricas agregadas.
 
 ## 11. Suítes de teste
 

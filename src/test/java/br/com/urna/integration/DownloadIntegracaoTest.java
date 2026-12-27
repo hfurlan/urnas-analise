@@ -18,7 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +41,7 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
 
     private DownloadService downloadComMarcaDagua(long marcaAgua) {
         AppProperties props = new AppProperties("http://localhost", pastaTemporaria.toString(),
-                pastaTemporaria.resolve("reports").toString(), true, marcaAgua, List.of());
+                pastaTemporaria.resolve("reports").toString(), true, marcaAgua);
         return new DownloadService(catalogo, props, marcaAgua);
     }
 
@@ -155,7 +154,7 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
         assertEquals(Camada.CSV, baixado.camada());
         DownloadService descartavel = new DownloadService(catalogo,
                 new AppProperties("http://localhost", pastaTemporaria.resolve("staging").toString(),
-                        pastaTemporaria.resolve("reports").toString(), false, 0L, List.of()), 0L);
+                        pastaTemporaria.resolve("reports").toString(), false, 0L), 0L);
         descartavel.descartarSeConfigurado(baixado);
         String local = jdbc.queryForObject(
                 "select arquivo_local from carga_arquivo where resource_id = 'dl-d'", String.class);
