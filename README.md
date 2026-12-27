@@ -140,10 +140,12 @@ mvn test     # suíte unitária
 mvn verify    # suíte integrada (Testcontainers: Postgres dedicado)
 ```
 
-> A suíte integrada (`mvn verify`) exige o daemon do Docker ativo. Nesta
-> máquina o serviço está instalado porém inativo; inicie-o com
-> `sudo systemctl start docker` antes de rodar `mvn verify`. A suíte
-> unitária já roda sem Docker e está verde.
+> A suíte integrada (`mvn verify`) exige Docker ativo, pois os testes
+> `*IntegracaoTest` sobem um Postgres dedicado via Testcontainers. A esteira
+> de CI (`.github/workflows/ci.yml`) roda os dois jobs em todo PR e push em
+> `main`: `testes-unitarios` (`mvn test`) e `testes-integrados` (`mvn verify`,
+> com Docker do runner), ambos exigidos pela proteção de branch.
+
 
 ## Camadas de carga
 
