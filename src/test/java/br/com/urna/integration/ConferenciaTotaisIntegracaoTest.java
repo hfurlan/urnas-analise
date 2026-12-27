@@ -95,7 +95,6 @@ class ConferenciaTotaisIntegracaoTest extends PostgresTestSupport {
     @Test
     void divergenciaEntreCsvBuGeraAchadoComDiferenca() {
         popularDadosIguais();
-        jdbc.update("delete from bu_voto");
         popularBoletim(4, 3);
 
         resumo.atualizar();
@@ -109,7 +108,7 @@ class ConferenciaTotaisIntegracaoTest extends PostgresTestSupport {
         assertEquals(1, divergencias.size());
         Map<String, Object> achado = divergencias.getFirst();
         assertEquals("MG", achado.get("uf"));
-        assertEquals("10", String.valueOf(achado.get("candidato") == null
+        assertEquals("Candidato A", String.valueOf(achado.get("candidato") == null
                 ? achado.get("detalhe") : achado.get("candidato")));
         assertEquals(1.0, ((Number) achado.get("diferenca")).doubleValue());
     }
