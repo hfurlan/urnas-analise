@@ -62,6 +62,8 @@ class ConferenciaTotaisIntegracaoTest extends PostgresTestSupport {
     }
 
     private void popularBoletim(int votosA, int votosB) {
+        jdbc.update("delete from bu_voto where arquivo_id = ?", ARQUIVO_BU);
+        jdbc.update("delete from boletim_urna where arquivo_id = ?", ARQUIVO_BU);
         jdbc.update("""
                 insert into boletim_urna (arquivo_id, uf, cd_municipio, nm_municipio, nr_zona, nr_secao,
                         turno, qt_aptos, qt_comparecimento)
