@@ -43,10 +43,10 @@ class MigracoesIntegracaoTest extends PostgresTestSupport {
     void visoesMaterializadasExistemEAceitamRefresh() {
         for (String visao : List.of("mv_resumo_cargo_uf", "mv_resumo_candidato_munzona",
                 "mv_resumo_comparecimento", "mv_resumo_bu_cargo_uf", "mv_resumo_origem")) {
+            jdbc.update("refresh materialized view " + visao);
             List<Map<String, Object>> linhas = jdbc.queryForList(
                     "select * from " + visao + " limit 1");
             assertEquals(0, linhas.size(), "visao deveria estar vazia: " + visao);
         }
-        jdbc.update("refresh materialized view mv_resumo_origem");
     }
 }
