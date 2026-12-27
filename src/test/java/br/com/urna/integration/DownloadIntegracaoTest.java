@@ -78,6 +78,24 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
                 saida.write(corpo);
             }
         });
+        // sem .sha512 (404): so o conteudo final comprova a retomada
+        servidor.createContext("/range/r.zip", troca -> {
+            String range = troca.getRequestHeaders().getFirst("Range");
+            int inicio = range == null ? 0 : Integer.parseInt(range.replaceAll("\\D", ""));
+            if (inicio >= CONTEUDO.length) {
+                troca.sendResponseHeaders(416, -1);
+                troca.close();
+                return;
+            }
+            troca.sendResponseHeaders(range == null ? 200 : 206, CONTEUDO.length - inicio);
+            try (OutputStream corpo = troca.getResponseBody()) {
+                corpo.write(CONTEUDO, inicio, CONTEUDO.length - inicio);
+            }
+        });
+        servidor.createContext("/range/r.zip.sha512", troca -> {
+            troca.sendResponseHeaders(404, -1);
+            troca.close();
+        });
         servidor.createContext("/c.zip", troca -> troca.sendResponseHeaders(200, -1));
         servidor.start();
         BASE_URL = "http://127.0.0.1:" + servidor.getAddress().getPort();
@@ -114,6 +132,33 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
 
         assertTrue(downloadPadrao.garantirBaixado(atualizado));
         assertEquals(EstadoArquivo.BAIXADO, FixturesCarga.buscar(catalogo, "dl-a").estado());
+    }
+
+    @Test
+    void retomadaContinuaDoTrechoJaBaixado() throws Exception {
+        assertConteudoAposParcial("dl-r1", "/range/r.zip", java.util.Arrays.copyOf(CONTEUDO, 8));
+    }
+
+    @Test
+    void retomadaComServidorSemRangeSubstituiOTrecho() throws Exception {
+        assertConteudoAposParcial("dl-r2", "/a.zip", java.util.Arrays.copyOf(CONTEUDO, 8));
+    }
+
+    @Test
+    void trechoRecusadoPeloServidorBaixaDoInicio() throws Exception {
+        assertConteudoAposParcial("dl-r3", "/range/r.zip", new byte[CONTEUDO.length + 5]);
+    }
+
+    private void assertConteudoAposParcial(String recurso, String caminho, byte[] trecho) throws Exception {
+        long id = FixturesCarga.inserirArquivo(catalogo, recurso, "resultados-2026", recurso,
+                BASE_URL + caminho, "csv", "votacao_secao", "MG", 1);
+        Path staging = Files.createDirectories(pastaTemporaria.resolve("staging"));
+        Files.write(staging.resolve(id + "-" + recurso + ".part"), trecho);
+
+        assertTrue(downloadPadrao.garantirBaixado(FixturesCarga.buscar(catalogo, recurso)));
+
+        Path local = Path.of(FixturesCarga.buscar(catalogo, recurso).arquivoLocal());
+        assertEquals(new String(CONTEUDO, StandardCharsets.UTF_8), Files.readString(local));
     }
 
     @Test

@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
@@ -76,12 +77,23 @@ public class DownloadService {
         }
         HttpResponse<InputStream> resposta = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         int status = resposta.statusCode();
+        if (status == 416 && Files.exists(parcial)) {
+            log.warn("trecho parcial de {} recusado pelo servidor; baixando do inicio", arquivo.nome());
+            resposta.body().close();
+            Files.delete(parcial);
+            return garantirBaixado(arquivo);
+        }
         if (status != 200 && status != 206) {
             log.error("download de {} falhou com HTTP {} (url={})", arquivo.nome(), status, arquivo.url());
             catalogo.registrarErro(arquivo.id(), "download falhou com HTTP " + status);
             return false;
         }
-        try (InputStream corpo = resposta.body(); OutputStream saida = Files.newOutputStream(parcial)) {
+        // 206 continua o trecho ja baixado; 200 traz o arquivo inteiro (servidor ignorou o Range)
+        StandardOpenOption modo = status == 206
+                ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING;
+        try (InputStream corpo = resposta.body();
+             OutputStream saida = Files.newOutputStream(parcial, StandardOpenOption.CREATE,
+                     StandardOpenOption.WRITE, modo)) {
             corpo.transferTo(saida);
         }
         String sha512 = sha512Hex(parcial);
