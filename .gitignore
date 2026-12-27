@@ -1,0 +1,8 @@
+target/
+staging/
+reports/
+dados/
+*.part
+.idea/
+*.iml
+.DS_Store

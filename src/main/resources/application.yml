@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: urnas-analise
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/urnas}
+    username: ${DB_USER:urnas}
+    password: ${DB_PASSWORD:urnas}
+    hikari:
+      maximum-pool-size: 8
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+urna:
+  catalogo-base-url: https://dadosabertos.tse.jus.br
+  staging-dir: ./staging
+  reports-dir: ./reports
+  manter-zips: false
+  marca-agua-bytes: 10737418240
+  ordem-camadas: csv,correspondencia,gedai,bu,transmitidos,rdv-vota,log

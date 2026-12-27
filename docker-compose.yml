@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: urnas-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: urnas
+      POSTGRES_USER: urnas
+      POSTGRES_PASSWORD: urnas
+    ports:
+      - "5432:5432"
+    volumes:
+      # Volume montado em diretorio local: os dados sobrevivem a recreacao do container.
+      - ./dados/postgres:/var/lib/postgresql/data
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - synchronous_commit=off
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - work_mem=64MB
+      - -c
+      - shared_buffers=1GB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U urnas -d urnas"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
