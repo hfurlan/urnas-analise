@@ -50,11 +50,11 @@ class ResourceClassifierTest {
         assertEquals("detalhe_votacao_munzona", ResourceClassifier.classificar(DATASET_RESULTADOS, "",
                 "https://cdn.tse.jus.br/estatistica/sead/odsele/detalhe_votacao_munzona/"
                         + "detalhe_votacao_munzona_2026.zip").tipo());
-        assertEquals("relatorio_totalizacao", ResourceClassifier.classificar(DATASET_RESULTADOS,
+        assertEquals("outro", ResourceClassifier.classificar(DATASET_RESULTADOS,
                 "MG - Relatório Resultado Totalização - 2026",
                 "https://cdn.tse.jus.br/estatistica/sead/odsele/relatorio_resultado_totalizacao/"
                         + "Relatorio_Resultado_Totalizacao_2026_MG.zip").tipo());
-        assertEquals("historico_totalizacao", ResourceClassifier.classificar(DATASET_RESULTADOS, "",
+        assertEquals("outro", ResourceClassifier.classificar(DATASET_RESULTADOS, "",
                 "https://cdn.tse.jus.br/estatistica/sead/eleicoes/eleicoes2026/"
                         + "historicototalizacao/Historico_Totalizacao_Presidente_BR_1T_2026.zip").tipo());
     }
@@ -77,9 +77,9 @@ class ResourceClassifierTest {
                 "resultados-2026-arquivos-transmitidos-para-totalizacao",
                 "Resultados 2026 - Arquivos transmitidos", "https://cdn.tse.jus.br/qualquer/coisa.zip")
                 .camada());
-        assertEquals(Camada.GEDAI, ResourceClassifier.classificar(
+        assertEquals("outro", ResourceClassifier.classificar(
                 "resultados-2026-logs-do-sistema-de-preparacao-das-urnas-eletronicas-gedai",
-                "Logs Gedai 1º turno", "https://cdn.tse.jus.br/qualquer/gedai.zip").camada());
+                "Logs Gedai 1º turno", "https://cdn.tse.jus.br/qualquer/gedai.zip").tipo());
         assertEquals(Camada.CORRESPONDENCIA, ResourceClassifier.classificar(
                 "resultados-2026-correspondencias-esperadas-e-efetivadas-1o-turno",
                 "Correspondências 1º turno", "https://cdn.tse.jus.br/qualquer/corr.zip").camada());

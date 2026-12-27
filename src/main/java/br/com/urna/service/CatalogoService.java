@@ -6,13 +6,15 @@ import br.com.urna.repository.CatalogoRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.springframework.stereotype.Service;
 
 /**
  * Atualizacao do inventario de carga a partir do catalogo CKAN do TSE.
- * Os slugs base sao derivados do ano; slugs variaveis (transmitidos, gedai,
- * correspondencias) sao descobertos via package_search.
+ * Os slugs base sao derivados do ano; os de correspondencias (um por turno) sao
+ * descobertos via package_search.
+ *
+ * Os pacotes transmitidos ficam fora: sao cerca de 220 GB em formatos binarios
+ * (.dat, .vsc, .jez) que os ingestores, escritos para JSON, nao interpretam.
  */
 @Service
 public class CatalogoService {
@@ -30,34 +32,22 @@ public class CatalogoService {
         total += carregarDataset("resultados-" + ano, ano);
         total += carregarDataset("resultados-" + ano + "-boletim-de-urna", ano);
 
-        String transmitidos = buscarSlug(ano, "transmitidos");
-        if (transmitidos != null) {
-            total += carregarDataset(transmitidos, ano);
-        }
-        for (String palavra : new String[] {"gedai", "correspondencias", "correspondencia"}) {
-            String slug = buscarSlug(ano, palavra);
-            if (slug != null) {
-                total += carregarDataset(slug, ano);
-            }
+        for (String slug : buscarSlugs(ano, "correspondencia")) {
+            total += carregarDataset(slug, ano);
         }
         return total;
     }
 
-    /** Descobre o slug de dataset que contenha a palavra-chave e o ano. */
-    private String buscarSlug(int ano, String palavra) {
-        try {
-            JsonNode resultados = ckan.packageSearch(palavra + " " + ano, 20);
-            for (JsonNode dataset : resultados) {
-                String nome = dataset.path("name").asText("");
-                if (nome.toLowerCase(Locale.ROOT).contains(palavra.toLowerCase(Locale.ROOT))
-                        && nome.contains(String.valueOf(ano))) {
-                    return nome;
-                }
+    /** Todos os datasets cujo slug contenha a palavra-chave e o ano. */
+    private List<String> buscarSlugs(int ano, String palavra) {
+        List<String> slugs = new ArrayList<>();
+        for (JsonNode dataset : ckan.packageSearch(palavra + " " + ano, 20)) {
+            String slug = dataset.path("name").asText("");
+            if (slug.contains(palavra) && slug.contains(String.valueOf(ano))) {
+                slugs.add(slug);
             }
-        } catch (Exception ignore) {
-            // portal indisponivel ou termo sem resultados: seguimos sem essa camada
         }
-        return null;
+        return slugs;
     }
 
     private int carregarDataset(String slug, int ano) {
@@ -83,12 +73,5 @@ public class CatalogoService {
             total++;
         }
         return total;
-    }
-
-    public List<String> slugsEsperados(int ano) {
-        List<String> slugs = new ArrayList<>();
-        slugs.add("resultados-" + ano);
-        slugs.add("resultados-" + ano + "-boletim-de-urna");
-        return slugs;
     }
 }

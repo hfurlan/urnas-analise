@@ -64,8 +64,8 @@ e é idempotente por arquivo, então "retomar" é apenas iniciar de novo.
 
 | Endpoint | Descrição |
 |---|---|
-| `POST /api/carga/catalogo/atualizar?ano=` | Varre o catálogo CKAN do TSE (datasets `resultados-{ano}`, `resultados-{ano}-boletim-de-urna`, além dos slugs variáveis descobertos por busca: transmitidos, GEDAI, correspondências) e grava/atualiza o inventário de recursos em `carga_arquivo`. Retorna `{ano, recursos}` com o total de recursos catalogados. Deve ser o primeiro passo antes de qualquer carga. |
-| `POST /api/carga/iniciar?ano=` | Inicia ou retoma a carga completa em background: responde `202 Accepted` imediatamente com `{execucao (id), ano}` e header `Location: /api/carga/execucoes/{id}`. Processa todos os arquivos do ano ainda não ingeridos, na ordem `csv → correspondencia → gedai → bu → transmitidos`; arquivos `INGERIDO` são ignorados, zips já baixados são reutilizados e os que estavam em erro são tentados de novo. Se todos os arquivos forem ingeridos, reconstrói as dimensões e atualiza as visões materializadas. Rejeita com `409` se já houver carga em execução (garantia também em nível de banco, válida entre instâncias). |
+| `POST /api/carga/catalogo/atualizar?ano=` | Varre o catálogo CKAN do TSE (datasets `resultados-{ano}`, `resultados-{ano}-boletim-de-urna`, além dos datasets de correspondências, um por turno, descobertos por busca) e grava/atualiza o inventário de recursos em `carga_arquivo`. Retorna `{ano, recursos}` com o total de recursos catalogados. Deve ser o primeiro passo antes de qualquer carga. |
+| `POST /api/carga/iniciar?ano=` | Inicia ou retoma a carga completa em background: responde `202 Accepted` imediatamente com `{execucao (id), ano}` e header `Location: /api/carga/execucoes/{id}`. Processa todos os arquivos do ano ainda não ingeridos, na ordem `csv → correspondencia → bu`; arquivos `INGERIDO` são ignorados, zips já baixados são reutilizados e os que estavam em erro são tentados de novo. Se todos os arquivos forem ingeridos, reconstrói as dimensões e atualiza as visões materializadas. Rejeita com `409` se já houver carga em execução (garantia também em nível de banco, válida entre instâncias). |
 | `POST /api/carga/parar` | Solicita parada cooperativa da carga em execução (o pipeline conclui o arquivo corrente e marca a execução como `PARADA`). Retorna `{parada: true}`. |
 | `GET /api/carga/status` | Painel operacional: `{executando, execucoes (10 últimas com estado/progresso), inventario (arquivos por camada/estado), rejeitados (20 últimos downloads/ingestões falhos)}`. |
 | `GET /api/carga/execucoes/{id}` | Detalhe de uma execução específica (alvo do `Location` retornado por `/iniciar`): linha de `carga_execucao` com estado e progresso; `404` se o id não existir. |
@@ -145,7 +145,8 @@ mvn verify    # suíte integrada (Testcontainers: Postgres dedicado)
 
 ## Camadas de carga
 
-`csv` → `correspondencia` → `gedai` → `bu` → `transmitidos` (BU/LOG/RDV/VOTA).
+`csv` → `correspondencia` → `bu`. Os pacotes `transmitidos` (cerca de 220 GB em
+formatos binários que os ingestores ainda não interpretam) ficam fora do catálogo.
 Cada arquivo tem estado próprio (`DESCOBERTO/BAIXADO/INGERIDO/ERRO`),
 checkpoint e idempotência por arquivo; zips podem ser descartados após
 ingestão (`urna.manter-zips=false` por padrão) e há marca d'água de disco

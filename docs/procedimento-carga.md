@@ -38,13 +38,13 @@ em `http://localhost:8080/actuator/health`.
 curl -X POST 'http://localhost:8080/api/carga/catalogo/atualizar?ano=2026'
 ```
 
-Descobre via CKAN todos os recursos das camadas (CSVs, BU, transmitidos,
-Gedai, correspondências) e grava o inventário em `carga_arquivo`.
+Descobre via CKAN todos os recursos das camadas (CSVs, BU e
+correspondências) e grava o inventário em `carga_arquivo`.
 
 ## 4. Executar a carga
 
-A carga é sempre completa: todas as camadas (CSV → correspondências → Gedai →
-BU → transmitidos), UFs e turnos do ano.
+A carga é sempre completa: todas as camadas (CSV → correspondências →
+BU), UFs e turnos do ano.
 
 ```bash
 curl -X POST 'http://localhost:8080/api/carga/iniciar?ano=2026'
@@ -88,7 +88,7 @@ Quais tabelas cada etapa popula, e por quê, está detalhado na seção 5.
 
 ## 5. Tabelas populadas pela carga
 
-Todas as tabelas abaixo são criadas pelas migrações Flyway (V1 a V10) na
+Todas as tabelas abaixo são criadas pelas migrações Flyway (V1 a V11) na
 primeira execução. A carga é idempotente por arquivo: antes de gravar, cada
 ingestor apaga as linhas daquele `arquivo_id` e reinsere, e a gravação de
 boletins usa upsert por chave natural, então reexecutar um arquivo nunca
@@ -108,18 +108,21 @@ duplica dados.
 
 | Camada/recurso | Tabelas populadas | Por quê |
 |---|---|---|
-| `csv` — votação por seção | `bruto_votacao_secao` | Fonte canônica da votação apurada por votável/seção/cargo. Alimenta dimensões, `mv_resumo_cargo_uf` e todas as rotinas de conferência. |
+| `csv` — votação por seção | `bruto_votacao_secao` | Fonte canônica da votação apurada por votável/seção/cargo, com `sq_candidato`. Alimenta dimensões, `mv_resumo_cargo_uf` e todas as rotinas de conferência. |
 | `csv` — candidato por munzona | `bruto_votacao_candidato_munzona` | Votação por candidato em município/zona; base de `mv_resumo_candidato_munzona`, da dimensão `candidato` e da conferência seção × munzona. |
 | `csv` — partido por munzona | `bruto_votacao_partido_munzona` | Votação agregada por partido; origem da dimensão `partido`. |
-| `csv` — detalhe por seção | `bruto_detalhe_votacao_secao` | Aptos/comparecimento/abstenções/brancos/nulos por seção; usado pela sanidade (comparecimento e votos vs. aptos), pelas dimensões `secao`/`aptos` e por `mv_resumo_comparecimento`. |
+| `csv` — detalhe por seção | `bruto_detalhe_votacao_secao` | Aptos/comparecimento/abstenções/brancos/nulos e local de votação (número, nome, endereço) por seção; usado pela sanidade (comparecimento e votos vs. aptos), pelas dimensões `secao`/`aptos` e por `mv_resumo_comparecimento`. |
 | `csv` — detalhe por munzona | `bruto_detalhe_votacao_munzona` | Mesmos totais agregados por município/zona; comparado com o detalhe por seção na checagem `munzona-inconsistente`. |
-| `csv` — totalização | `bruto_relatorio_totalizacao`, `bruto_historico_totalizacao` | Relatórios/histórico de totalização preservados com a linha original em `payload` jsonb para rastreabilidade. |
 | `correspondencia` | `bruto_correspondencia` | Correspondências esperadas/efetivadas por urna de contingência; a rotina `logs-correspondencias` examina os payloads buscando cenários não efetivados. |
-| `gedai` | `bruto_gedai_log` | Logs de preparação das urnas (Gedai), preservados em payload para consulta e rastreabilidade. |
-| `bu` (zips bweb) | `boletim_urna`, `bu_voto` | Segunda origem da votação: o que cada urna transmitiu. `boletim_urna` tem uma linha por urna/seção/turno (serial, hash do BU e totais); `bu_voto` guarda os votos por cargo/votável vinculados ao boletim. É a origem de `mv_resumo_bu_cargo_uf` e do cruzamento CSV × BU. |
+| `bu` (zips bweb) | `boletim_urna`, `bu_voto` | Segunda origem da votação: o que cada urna transmitiu. `boletim_urna` tem uma linha por urna/seção/turno (serial, hash do BU, totais, eleitores com biometria não habilitados por ela, abertura e encerramento); `bu_voto` guarda os votos por cargo/votável vinculados ao boletim. É a origem de `mv_resumo_bu_cargo_uf` e do cruzamento CSV × BU. |
 | `transmitidos` — entradas `log` | `urna_log_evento`, `urna_log_resumo` | Eventos individuais de log da urna e o resumo pré-agregado por urna (total de eventos/erros); alimentam as checagens `urna-com-erros` e `evento-anomalo`. |
 | `transmitidos` — entradas `rdv`/`vota` | `rdv_metrica_urna` | Métricas agregadas por urna/cargo extraídas do RDV/VOTA (total de votos, primeiro/último voto, duração, histograma de intervalos e votos por minuto). O bruto do RDV não é retido (economia de disco); a tabela alimenta a checagem `rdv-intervalo-suspeito`. |
 | `transmitidos` — entradas `bu` (JSON) | apenas `carga_metadado`/`carga_rejeitado` | Extração defensiva: a estrutura dos JSONs varia entre eleições, então registra contagem/estrutura para inspeção. A cobertura completa do BU vem da camada `bu` (bweb, tabular e completa). |
+
+As linhas `transmitidos` acima descrevem ingestores que hoje **não são
+alimentados**: os pacotes de 2026 somam cerca de 220 GB em `.dat`, `.vsc` e
+`.jez`, e os ingestores só leem JSON. Por isso o catálogo não os inclui, e
+`urna_log_*` e `rdv_metrica_urna` ficam vazias.
 
 ### Tabelas derivadas (atualizadas ao fim da carga e pelos endpoints de resumo/análise)
 
@@ -133,7 +136,7 @@ duplica dados.
 Notas de ordem e dependências:
 
 - o catálogo precede tudo (a execução lê `carga_arquivo`);
-- a ordem das camadas (`csv → correspondencia → gedai → bu → transmitidos`) é fixa, dada pelo enum `Camada`;
+- a ordem das camadas (`csv → correspondencia → bu`) é fixa, dada pelo enum `Camada`;
 - cargas paradas ou concluídas com erros não reconstroem dimensões nem refazem as MVs: chame `/api/carga/iniciar` de novo até concluir ou, para ver resumos do que já foi carregado, `POST /api/resumo/atualizar`.
 
 ## 6. Parar e retomar
@@ -200,7 +203,7 @@ http://localhost:8080/relatorios/arquivos/{id}/index.html
   downloads são bloqueados quando o livre cai abaixo do limite, marcando os
   arquivos pendentes com erro `espaco-em-disco-insuficiente` para retomada
   posterior (a execução continua pelos arquivos já baixados);
-- RDV/VOTA entram pelos pacotes transmitidos e geram apenas métricas agregadas.
+- as tabelas de votação não guardam a linha original do CSV; para auditar, use o zip do TSE.
 
 ## 11. Suítes de teste
 

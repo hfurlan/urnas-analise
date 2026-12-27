@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import java.util.Iterator;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.postgresql.copy.CopyManager;
 import org.postgresql.PGConnection;
@@ -28,16 +28,20 @@ public class BrutoRepository {
 
     /**
      * Copia linhas (valores ja formatados como texto) para a tabela via COPY CSV.
-     * Cada linha ja deve ter tantas colunas quanto {@code colunas}.
+     * Cada linha ja deve ter tantas colunas quanto {@code colunas}; null encerra.
+     * Devolve o total de linhas gravadas.
      */
-    public void copiar(String tabela, String[] colunas, Iterator<String[]> linhas) throws Exception {
+    public long copiar(String tabela, String[] colunas, Supplier<String[]> linhas) throws Exception {
         String sql = "copy " + tabela + " (" + String.join(", ", colunas)
                 + ") from stdin with (format csv, header false)";
         StringBuilder buffer = new StringBuilder();
+        long total = 0;
         try (Connection con = dataSource.getConnection()) {
             CopyManager copy = con.unwrap(PGConnection.class).getCopyAPI();
-            while (linhas.hasNext()) {
-                appendLinha(buffer, linhas.next());
+            String[] linha;
+            while ((linha = linhas.get()) != null) {
+                appendLinha(buffer, linha);
+                total++;
                 if (buffer.length() >= LIMITE_BYTES_CHUNK) {
                     flush(copy, sql, buffer);
                 }
@@ -46,6 +50,7 @@ public class BrutoRepository {
                 flush(copy, sql, buffer);
             }
         }
+        return total;
     }
 
     private void flush(CopyManager copy, String sql, StringBuilder buffer) throws Exception {

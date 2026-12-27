@@ -4,7 +4,6 @@ package br.com.urna.domain;
 public enum Camada {
     CSV("csv"),
     CORRESPONDENCIA("correspondencia"),
-    GEDAI("gedai"),
     BU("bu"),
     TRANSMITIDOS("transmitidos"),
     LOG("log");

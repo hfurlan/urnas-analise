@@ -3,15 +3,8 @@ package br.com.urna.service;
 import br.com.urna.domain.ArquivoCatalogo;
 import br.com.urna.repository.BrutoRepository;
 import br.com.urna.repository.CargaRepository;
-import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.PushbackInputStream;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
@@ -25,8 +18,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class CsvIngestaoService {
 
-    private static final int AMOSTRA_ENCODING = 8 * 1024;
-
     private final BrutoRepository bruto;
     private final CargaRepository carga;
 
@@ -35,24 +26,28 @@ public class CsvIngestaoService {
         this.carga = carga;
     }
 
-    /** Processa um zip da camada CSV (tipo vem de carga_arquivo). */
+    /** Processa um zip de CSVs (tipo vem de carga_arquivo), substituindo os dados anteriores do arquivo. */
     public void ingestarZipCsv(ArquivoCatalogo arquivo, InputStream zipStream) throws Exception {
+        CsvTabela.Espec espec = CsvTabela.especPara(arquivo.tipo());
+        if (espec == null) {
+            carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(),
+                    "tipo-sem-espec:" + arquivo.tipo(), null, 1);
+            return;
+        }
+        bruto.limparPorArquivo(espec.tabela(), arquivo.id());
         int entradas = 0;
         long linhas = 0;
         try (ZipInputStream zip = new ZipInputStream(zipStream)) {
             ZipEntry entrada;
             while ((entrada = zip.getNextEntry()) != null) {
-                if (entrada.isDirectory()) {
-                    continue;
-                }
                 String nome = entrada.getName().toLowerCase(Locale.ROOT);
-                if (!nome.endsWith(".csv") && !nome.endsWith(".txt")) {
+                if (entrada.isDirectory() || !nome.endsWith(".csv")) {
                     continue; // leia-me e demais arquivos ficam fora da ingestao
                 }
-                if (nome.contains("leiame") || nome.contains("leia-me") || nome.contains("leia_me")) {
-                    continue;
+                if (nome.endsWith("_brasil.csv")) {
+                    continue; // repete todas as linhas dos CSVs por UF do mesmo zip
                 }
-                linhas += ingestarEntradaCsv(arquivo, zip);
+                linhas += ingestarEntradaCsv(arquivo, espec, zip);
                 entradas++;
             }
         }
@@ -63,58 +58,18 @@ public class CsvIngestaoService {
         }
     }
 
-    /** Processa uma unica entrada CSV e devolve o total de linhas gravadas. */
-    public long ingestarEntradaCsv(ArquivoCatalogo arquivo, InputStream entradaStream) throws Exception {
-        CsvTabela.Espec espec = CsvTabela.especPara(arquivo.tipo());
-        if (espec == null) {
-            carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(),
-                    "tipo-sem-espec:" + arquivo.tipo(), null, 1);
-            return 0;
-        }
-        bruto.limparPorArquivo(espec.tabela(), arquivo.id());
-
-        PushbackInputStream pushback = new PushbackInputStream(entradaStream, AMOSTRA_ENCODING);
-        Charset charset = detectarCharset(pushback);
-        BufferedReader leitor = new BufferedReader(
-                new InputStreamReader(pushback, charset), 1 << 16);
-
-        String cabecalhoBruto = leitor.readLine();
-        if (cabecalhoBruto == null) {
+    private long ingestarEntradaCsv(ArquivoCatalogo arquivo, CsvTabela.Espec espec, InputStream entrada)
+            throws Exception {
+        LeitorCsv leitor = new LeitorCsv(entrada);
+        if (leitor.cabecalho() == null) {
             carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(), "arquivo-vazio", null, 1);
             return 0;
         }
-        String[] cabecalho = dividirLinha(cabecalhoBruto);
-        carga.metadado(arquivo.id(), "cabecalho_csv",
-                espec.tabela(), jsonArray(cabecalho));
-
-        IteratorLinha iterator = new IteratorLinha(leitor, cabecalho, arquivo.id(), espec);
-        bruto.copiar(espec.tabela(), espec.colunas(), iterator);
-        return iterator.contagem;
-    }
-
-    private Charset detectarCharset(PushbackInputStream entrada) throws IOException {
-        byte[] amostra = new byte[AMOSTRA_ENCODING];
-        int lido = entrada.read(amostra);
-        Charset charset = StandardCharsets.ISO_8859_1;
-        if (lido > 0) {
-            if ((amostra[0] == (byte) 0xEF) && lido > 2
-                    && (amostra[1] == (byte) 0xBB) && (amostra[2] == (byte) 0xBF)) {
-                charset = StandardCharsets.UTF_8;
-            } else {
-                try {
-                    byte[] corte = new byte[lido];
-                    System.arraycopy(amostra, 0, corte, 0, lido);
-                    new String(corte, StandardCharsets.UTF_8);
-                    charset = StandardCharsets.UTF_8;
-                } catch (Exception ignore) {
-                    charset = StandardCharsets.ISO_8859_1;
-                }
-            }
-        }
-        if (lido > 0) {
-            entrada.unread(amostra, 0, lido);
-        }
-        return charset;
+        carga.metadado(arquivo.id(), "cabecalho_csv", espec.tabela(), jsonArray(leitor.cabecalho()));
+        return bruto.copiar(espec.tabela(), espec.colunas(), () -> {
+            CsvTabela.Linha linha = leitor.proxima();
+            return linha == null ? null : espec.mapper().mapear(arquivo.id(), linha);
+        });
     }
 
     /** Divide uma linha CSV por ponto e virgula, respeitando aspas duplas. */
@@ -137,7 +92,7 @@ public class CsvIngestaoService {
         return campos.toArray(new String[0]);
     }
 
-    private static String jsonArray(String[] valores) {
+    static String jsonArray(String[] valores) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < valores.length; i++) {
             if (i > 0) {
@@ -146,57 +101,5 @@ public class CsvIngestaoService {
             sb.append(CsvTabelaPayload.textoJson(valores[i]));
         }
         return sb.append(']').toString();
-    }
-
-    /** Iterador de linhas que alimenta o COPY em streaming. */
-    private static final class IteratorLinha implements Iterator<String[]> {
-        private final BufferedReader leitor;
-        private final String[] cabecalho;
-        private final long arquivoId;
-        private final CsvTabela.Espec espec;
-        private long contagem;
-        private String[] proxima;
-
-        IteratorLinha(BufferedReader leitor, String[] cabecalho, long arquivoId, CsvTabela.Espec espec) {
-            this.leitor = leitor;
-            this.cabecalho = cabecalho;
-            this.arquivoId = arquivoId;
-            this.espec = espec;
-        }
-
-        private String[] lerProxima() {
-            try {
-                String linha;
-                while ((linha = leitor.readLine()) != null) {
-                    if (linha.isBlank()) {
-                        continue;
-                    }
-                    String[] valores = dividirLinha(linha);
-                    if (valores.length > cabecalho.length + 2) {
-                        continue; // linha obviamente corrompida
-                    }
-                    return espec.mapper().mapear(arquivoId, new CsvTabela.Linha(cabecalho, valores));
-                }
-            } catch (IOException ignore) {
-                return null;
-            }
-            return null;
-        }
-
-        @Override
-        public boolean hasNext() {
-            if (proxima == null) {
-                proxima = lerProxima();
-            }
-            return proxima != null;
-        }
-
-        @Override
-        public String[] next() {
-            String[] atual = hasNext() ? proxima : null;
-            proxima = null;
-            contagem++;
-            return atual;
-        }
     }
 }

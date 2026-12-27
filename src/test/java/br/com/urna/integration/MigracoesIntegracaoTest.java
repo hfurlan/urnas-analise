@@ -26,8 +26,7 @@ class MigracoesIntegracaoTest extends PostgresTestSupport {
                 "carga_rejeitado",
                 "bruto_votacao_secao", "bruto_votacao_candidato_munzona",
                 "bruto_votacao_partido_munzona", "bruto_detalhe_votacao_munzona",
-                "bruto_detalhe_votacao_secao", "bruto_relatorio_totalizacao",
-                "bruto_historico_totalizacao", "bruto_gedai_log", "bruto_correspondencia",
+                "bruto_detalhe_votacao_secao", "bruto_correspondencia",
                 "partido", "candidato", "municipio", "zona", "secao", "aptos",
                 "boletim_urna", "bu_voto", "urna_log_evento", "urna_log_resumo",
                 "rdv_metrica_urna", "analise_achado", "relatorio");

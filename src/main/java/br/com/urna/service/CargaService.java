@@ -138,7 +138,7 @@ public class CargaService {
     private void ingerir(ArquivoCatalogo arquivo) throws Exception {
         try (InputStream in = Files.newInputStream(Path.of(arquivo.arquivoLocal()))) {
             switch (arquivo.camada()) {
-                case CSV, CORRESPONDENCIA, GEDAI -> csv.ingestarZipCsv(arquivo, in);
+                case CSV, CORRESPONDENCIA -> csv.ingestarZipCsv(arquivo, in);
                 case BU -> bu.ingestarZipBweb(arquivo, in);
                 case TRANSMITIDOS -> transmitidos.ingestarZip(arquivo, in);
                 case LOG -> throw new IllegalStateException("camada sem ingestor: " + arquivo.camada());

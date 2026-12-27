@@ -34,9 +34,6 @@ public final class ResourceClassifier {
         if (datasetSlug.contains("arquivos-transmitidos") || juncao.contains("transmitidos")) {
             return new TipoRecurso(Camada.TRANSMITIDOS, "transmitidos", uf, turno);
         }
-        if (datasetSlug.contains("gedai") || juncao.contains("gedai")) {
-            return new TipoRecurso(Camada.GEDAI, "gedai_log", uf, turno);
-        }
         if (datasetSlug.contains("correspondencia") || juncao.contains("correspond")) {
             return new TipoRecurso(Camada.CORRESPONDENCIA, "correspondencia", uf, turno);
         }
@@ -54,12 +51,6 @@ public final class ResourceClassifier {
         }
         if (alvo.contains("/detalhe_votacao_munzona/")) {
             return new TipoRecurso(Camada.CSV, "detalhe_votacao_munzona", uf, turno);
-        }
-        if (alvo.contains("/relatorio_resultado_totalizacao/")) {
-            return new TipoRecurso(Camada.CSV, "relatorio_totalizacao", uf, turno);
-        }
-        if (alvo.contains("/historicototalizacao/")) {
-            return new TipoRecurso(Camada.CSV, "historico_totalizacao", uf, turno);
         }
         if (alvo.endsWith(".sha512")) {
             return new TipoRecurso(Camada.LOG, "checksum", uf, turno);

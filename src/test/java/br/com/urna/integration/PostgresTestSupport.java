@@ -45,8 +45,7 @@ public abstract class PostgresTestSupport {
                 + "rdv_metrica_urna, analise_achado, relatorio restart identity");
         jdbc.update("truncate table bruto_votacao_secao, bruto_votacao_candidato_munzona, "
                 + "bruto_votacao_partido_munzona, bruto_detalhe_votacao_munzona, "
-                + "bruto_detalhe_votacao_secao, bruto_relatorio_totalizacao, "
-                + "bruto_historico_totalizacao, bruto_gedai_log, bruto_correspondencia restart identity");
+                + "bruto_detalhe_votacao_secao, bruto_correspondencia restart identity");
         jdbc.update("truncate table candidato, partido, municipio, zona, secao, aptos restart identity");
     }
 }

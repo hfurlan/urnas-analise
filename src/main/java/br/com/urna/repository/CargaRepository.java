@@ -109,8 +109,7 @@ public class CargaRepository {
                 truncate table
                     bu_voto, boletim_urna, urna_log_evento, urna_log_resumo, rdv_metrica_urna,
                     bruto_votacao_secao, bruto_votacao_candidato_munzona, bruto_votacao_partido_munzona,
-                    bruto_detalhe_votacao_munzona, bruto_detalhe_votacao_secao, bruto_relatorio_totalizacao,
-                    bruto_historico_totalizacao, bruto_gedai_log, bruto_correspondencia,
+                    bruto_detalhe_votacao_munzona, bruto_detalhe_votacao_secao, bruto_correspondencia,
                     candidato, partido, municipio, zona, secao, aptos,
                     analise_achado, relatorio,
                     carga_checkpoint, carga_rejeitado, carga_metadado, carga_arquivo, carga_execucao

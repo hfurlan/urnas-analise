@@ -1,14 +1,14 @@
 package br.com.urna.service;
 
 import br.com.urna.domain.ArquivoCatalogo;
+import br.com.urna.repository.BrutoRepository;
 import br.com.urna.repository.CargaRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -27,102 +27,111 @@ import org.springframework.stereotype.Service;
 @Service
 public class BuIngestaoService {
 
+    private static final String[] COLUNAS_VOTO = {
+            "boletim_id", "arquivo_id", "cd_cargo", "nr_votavel", "nm_votavel", "nr_partido", "qt_votos"};
+
+    private record ChaveBoletim(String uf, int municipio, int zona, int secao, int turno) {
+    }
+
     private final JdbcTemplate jdbc;
+    private final BrutoRepository bruto;
     private final CargaRepository carga;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public BuIngestaoService(JdbcTemplate jdbc, CargaRepository carga) {
+    public BuIngestaoService(JdbcTemplate jdbc, BrutoRepository bruto, CargaRepository carga) {
         this.jdbc = jdbc;
+        this.bruto = bruto;
         this.carga = carga;
     }
 
+    /**
+     * Ingestao em streaming: o boletim e gravado na primeira linha de cada
+     * secao e os votos seguem por COPY, sem reter o arquivo em memoria.
+     */
     public void ingestarZipBweb(ArquivoCatalogo arquivo, InputStream zipStream) throws Exception {
-        List<Object[]> votos = new ArrayList<>();
-        List<Object[]> boletins = new ArrayList<>();
+        jdbc.update("delete from bu_voto where arquivo_id = ?", arquivo.id());
+        jdbc.update("delete from boletim_urna where arquivo_id = ?", arquivo.id());
+        Map<ChaveBoletim, Long> boletins = new HashMap<>();
+        long votos = 0;
         try (ZipInputStream zip = new ZipInputStream(zipStream)) {
             ZipEntry entrada;
             while ((entrada = zip.getNextEntry()) != null) {
-                if (entrada.isDirectory()) {
+                if (entrada.isDirectory() || !entrada.getName().toLowerCase(Locale.ROOT).endsWith(".csv")) {
                     continue;
                 }
-                String nome = entrada.getName().toLowerCase(Locale.ROOT);
-                if (!nome.endsWith(".csv") && !nome.endsWith(".txt")) {
+                LeitorCsv leitor = new LeitorCsv(zip);
+                if (leitor.cabecalho() == null) {
                     continue;
                 }
-                BufferedReader leitor = new BufferedReader(
-                        new InputStreamReader(zip, StandardCharsets.UTF_8), 1 << 16);
-                String cabecalhoBruto = leitor.readLine();
-                if (cabecalhoBruto == null) {
-                    continue;
-                }
-                String[] cabecalho = CsvIngestaoService.dividirLinha(cabecalhoBruto);
-                carga.metadado(arquivo.id(), "cabecalho_csv", "boletim_urna", jsonCabecalho(cabecalho));
-                String linha;
-                while ((linha = leitor.readLine()) != null) {
-                    if (linha.isBlank()) {
-                        continue;
-                    }
-                    CsvTabela.Linha l = new CsvTabela.Linha(cabecalho,
-                            CsvIngestaoService.dividirLinha(linha));
-                    String uf = l.texto("SG_UF", "UF");
-                    String cdMun = l.numero("CD_MUNICIPIO", "CD_MUNICIPIO_TSE");
-                    String zona = l.numero("NR_ZONA");
-                    String secao = l.numero("NR_SECAO", "NR_SECAO_1");
-                    String turno = l.numero("NR_TURNO", "CD_TURNO");
-                    if (uf == null || cdMun == null || zona == null || secao == null || turno == null) {
-                        carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(),
-                                "linha-bweb-sem-chave", linha, 1);
-                        continue;
-                    }
-                    boletins.add(new Object[] {arquivo.id(), uf, Integer.parseInt(cdMun),
-                            l.texto("NM_MUNICIPIO"), Integer.parseInt(zona), Integer.parseInt(secao),
-                            Integer.parseInt(turno), l.texto("NR_URNA", "CD_URNA", "SERIE_URNA"),
-                            l.texto("HASH_BU", "BU_HASH", "CD_HASH"),
-                            numeroInt(l.numero("QT_APTOS")), numeroInt(l.numero("QT_COMPARECIMENTO")),
-                            numeroInt(l.numero("QT_BRANCOS")), numeroInt(l.numero("QT_NULOS")),
-                            numeroInt(l.numero("QT_ANULADOS"))});
-                    votos.add(new Object[] {null, arquivo.id(),
-                            numeroInt(l.numero("CD_CARGO", "CD_CARGO_PLEITO")),
-                            l.texto("NR_VOTAVEL", "NR_VOTAVEL_1"),
-                            l.texto("NM_VOTAVEL", "NM_VOTAVEL_1"),
-                            l.numero("NR_PARTIDO"), numeroInt(l.numero("QT_VOTOS")),
-                            uf, Integer.parseInt(cdMun), Integer.parseInt(zona),
-                            Integer.parseInt(secao), Integer.parseInt(turno)});
-                }
+                carga.metadado(arquivo.id(), "cabecalho_csv", "boletim_urna",
+                        CsvIngestaoService.jsonArray(leitor.cabecalho()));
+                votos += bruto.copiar("bu_voto", COLUNAS_VOTO, () -> proximoVoto(arquivo, leitor, boletins));
             }
         }
-        jdbc.update("delete from bu_voto where arquivo_id = ?", arquivo.id());
-        jdbc.update("delete from boletim_urna where arquivo_id = ?", arquivo.id());
-        for (Object[] b : boletins) {
-            jdbc.update("""
-                    insert into boletim_urna (arquivo_id, uf, cd_municipio, nm_municipio, nr_zona, nr_secao,
-                            turno, urna_serial, hash_bu, qt_aptos, qt_comparecimento, qt_brancos, qt_nulos,
-                            qt_anulados)
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    on conflict (uf, cd_municipio, nr_zona, nr_secao, turno) do update set
-                        arquivo_id = excluded.arquivo_id,
-                        urna_serial = coalesce(excluded.urna_serial, boletim_urna.urna_serial),
-                        hash_bu = coalesce(excluded.hash_bu, boletim_urna.hash_bu),
-                        qt_aptos = coalesce(excluded.qt_aptos, boletim_urna.qt_aptos),
-                        qt_comparecimento = coalesce(excluded.qt_comparecimento, boletim_urna.qt_comparecimento),
-                        qt_brancos = coalesce(excluded.qt_brancos, boletim_urna.qt_brancos),
-                        qt_nulos = coalesce(excluded.qt_nulos, boletim_urna.qt_nulos),
-                        qt_anulados = coalesce(excluded.qt_anulados, boletim_urna.qt_anulados)
-                    """, b);
-        }
-        for (Object[] v : votos) {
-            Long boletimId = jdbc.queryForObject("""
-                    select id from boletim_urna where uf = ? and cd_municipio = ? and nr_zona = ?
-                    and nr_secao = ? and turno = ?
-                    """, Long.class, v[7], v[8], v[9], v[10], v[11]);
-            jdbc.update("""
-                    insert into bu_voto (boletim_id, arquivo_id, cd_cargo, nr_votavel, nm_votavel,
-                            nr_partido, qt_votos)
-                    values (?, ?, ?, ?, ?, ?, ?)
-                    """, boletimId, v[1], v[2], v[3], v[4], v[5], v[6]);
-        }
         carga.metadado(arquivo.id(), "resumo_ingestao", "boletim_urna",
-                "{\"boletins\":" + boletins.size() + ",\"votos\":" + votos.size() + "}");
+                "{\"boletins\":" + boletins.size() + ",\"votos\":" + votos + "}");
+    }
+
+    private String[] proximoVoto(ArquivoCatalogo arquivo, LeitorCsv leitor, Map<ChaveBoletim, Long> boletins) {
+        CsvTabela.Linha l;
+        while ((l = leitor.proxima()) != null) {
+            String uf = l.texto("SG_UF", "UF");
+            Integer municipio = numeroInt(l.numero("CD_MUNICIPIO", "CD_MUNICIPIO_TSE"));
+            Integer zona = numeroInt(l.numero("NR_ZONA"));
+            Integer secao = numeroInt(l.numero("NR_SECAO", "NR_SECAO_1"));
+            Integer turno = numeroInt(l.numero("NR_TURNO", "CD_TURNO"));
+            if (uf == null || municipio == null || zona == null || secao == null || turno == null) {
+                carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(),
+                        "linha-bweb-sem-chave", String.join(";", l.valores()), 1);
+                continue;
+            }
+            ChaveBoletim chave = new ChaveBoletim(uf, municipio, zona, secao, turno);
+            Long boletim = boletins.get(chave);
+            if (boletim == null) {
+                boletim = gravarBoletim(arquivo.id(), chave, l);
+                boletins.put(chave, boletim);
+            }
+            return new String[] {
+                    boletim.toString(),
+                    arquivo.id().toString(),
+                    l.numero("CD_CARGO", "CD_CARGO_PLEITO", "CD_CARGO_PERGUNTA"),
+                    l.texto("NR_VOTAVEL", "NR_VOTAVEL_1"),
+                    l.texto("NM_VOTAVEL", "NM_VOTAVEL_1"),
+                    l.numero("NR_PARTIDO"),
+                    l.numero("QT_VOTOS")};
+        }
+        return null;
+    }
+
+    private Long gravarBoletim(long arquivoId, ChaveBoletim chave, CsvTabela.Linha l) {
+        return jdbc.queryForObject("""
+                insert into boletim_urna (arquivo_id, uf, cd_municipio, nm_municipio, nr_zona, nr_secao,
+                        turno, urna_serial, hash_bu, qt_aptos, qt_comparecimento, qt_brancos, qt_nulos,
+                        qt_anulados, qt_biometria_sem_habilitacao, aberta_em, encerrada_em)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::timestamp, ?::timestamp)
+                on conflict (uf, cd_municipio, nr_zona, nr_secao, turno) do update set
+                    arquivo_id = excluded.arquivo_id,
+                    urna_serial = coalesce(excluded.urna_serial, boletim_urna.urna_serial),
+                    hash_bu = coalesce(excluded.hash_bu, boletim_urna.hash_bu),
+                    qt_aptos = coalesce(excluded.qt_aptos, boletim_urna.qt_aptos),
+                    qt_comparecimento = coalesce(excluded.qt_comparecimento, boletim_urna.qt_comparecimento),
+                    qt_brancos = coalesce(excluded.qt_brancos, boletim_urna.qt_brancos),
+                    qt_nulos = coalesce(excluded.qt_nulos, boletim_urna.qt_nulos),
+                    qt_anulados = coalesce(excluded.qt_anulados, boletim_urna.qt_anulados),
+                    qt_biometria_sem_habilitacao = coalesce(excluded.qt_biometria_sem_habilitacao,
+                            boletim_urna.qt_biometria_sem_habilitacao),
+                    aberta_em = coalesce(excluded.aberta_em, boletim_urna.aberta_em),
+                    encerrada_em = coalesce(excluded.encerrada_em, boletim_urna.encerrada_em)
+                returning id
+                """, Long.class, arquivoId, chave.uf(), chave.municipio(), l.texto("NM_MUNICIPIO"),
+                chave.zona(), chave.secao(), chave.turno(),
+                l.texto("NR_URNA", "CD_URNA", "SERIE_URNA", "NR_URNA_EFETIVADA"),
+                l.texto("HASH_BU", "BU_HASH", "CD_HASH"),
+                numeroInt(l.numero("QT_APTOS")), numeroInt(l.numero("QT_COMPARECIMENTO")),
+                numeroInt(l.numero("QT_BRANCOS")), numeroInt(l.numero("QT_NULOS")),
+                numeroInt(l.numero("QT_ANULADOS")),
+                numeroInt(l.numero("QT_ELEI_BIOM_SEM_HABILITACAO")),
+                l.texto("DT_ABERTURA"), l.texto("DT_ENCERRAMENTO"));
     }
 
     /**
@@ -230,16 +239,5 @@ public class BuIngestaoService {
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    private static String jsonCabecalho(String[] valores) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < valores.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            sb.append(CsvTabelaPayload.textoJson(valores[i]));
-        }
-        return sb.append(']').toString();
     }
 }

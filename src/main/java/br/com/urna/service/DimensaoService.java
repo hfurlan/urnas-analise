@@ -44,25 +44,31 @@ public class DimensaoService {
                 """);
 
         jdbc.update("""
-                insert into secao (uf, cd_municipio, nr_zona, nr_secao, qt_aptos)
-                select distinct s.uf, s.cd_municipio, s.nr_zona, s.nr_secao,
-                       (select max(d.qt_aptos) from bruto_detalhe_votacao_secao d
-                         where d.uf = s.uf and d.cd_municipio = s.cd_municipio
-                           and d.nr_zona = s.nr_zona and d.nr_secao = s.nr_secao)
+                insert into secao (uf, cd_municipio, nr_zona, nr_secao, qt_aptos,
+                                   nr_local_votacao, nm_local_votacao, ds_local_votacao_endereco)
+                select uf, cd_municipio, nr_zona, nr_secao, max(qt_aptos),
+                       max(nr_local_votacao), max(nm_local_votacao), max(ds_local_votacao_endereco)
                 from (
-                    select distinct uf, cd_municipio, nr_zona, nr_secao from bruto_votacao_secao
-                    union
-                    select distinct uf, cd_municipio, nr_zona, nr_secao from bruto_detalhe_votacao_secao
+                    select uf, cd_municipio, nr_zona, nr_secao, qt_aptos,
+                           nr_local_votacao, nm_local_votacao, ds_local_votacao_endereco
+                    from bruto_detalhe_votacao_secao
+                    union all
+                    select distinct uf, cd_municipio, nr_zona, nr_secao, null::int,
+                           null::int, null, null
+                    from bruto_votacao_secao
                 ) s
-                where uf is not null and cd_municipio is not null and nr_secao is not null
+                where uf is not null and cd_municipio is not null
+                  and nr_zona is not null and nr_secao is not null
+                group by uf, cd_municipio, nr_zona, nr_secao
                 """);
 
         jdbc.update("""
                 insert into aptos (uf, cd_municipio, nr_zona, nr_secao, turno, qt_aptos)
-                select distinct uf, cd_municipio, nr_zona, nr_secao, turno, qt_aptos
+                select uf, cd_municipio, nr_zona, nr_secao, turno, max(qt_aptos)
                 from bruto_detalhe_votacao_secao
                 where uf is not null and cd_municipio is not null and nr_secao is not null
                   and turno is not null and qt_aptos is not null
+                group by uf, cd_municipio, nr_zona, nr_secao, turno
                 """);
 
         jdbc.update("""
@@ -81,9 +87,10 @@ public class DimensaoService {
 
         jdbc.update("""
                 insert into candidato (sq_candidato, nr_candidato, nm_candidato, cd_cargo, nr_partido, ano)
-                select distinct sq_candidato, nr_candidato, nm_candidato, cd_cargo, nr_partido, ?
+                select sq_candidato, max(nr_candidato), max(nm_candidato), max(cd_cargo), max(nr_partido), ?
                 from bruto_votacao_candidato_munzona
                 where sq_candidato is not null
+                group by sq_candidato
                 """, ano);
     }
 }
