@@ -99,9 +99,9 @@ public class DownloadService {
         String sha512 = sha512Hex(parcial);
         String checksumEsperado = baixarChecksum(arquivo.checksumUrl());
         if (checksumEsperado != null && !checksumEsperado.isBlank()
-                && !sha512.equalsIgnoreCase(checksumEsperado.trim())) {
+                && !sha512.equalsIgnoreCase(checksumEsperado)) {
             log.error("checksum sha512 divergente para {}: esperado={}, calculado={}",
-                    arquivo.nome(), checksumEsperado.trim(), sha512);
+                    arquivo.nome(), checksumEsperado, sha512);
             Files.deleteIfExists(parcial);
             catalogo.registrarErro(arquivo.id(), "checksum sha512 divergente");
             return false;
@@ -131,6 +131,7 @@ public class DownloadService {
         return livre > marcaAguaBytes;
     }
 
+    /** O TSE publica no formato do sha512sum ("hash  arquivo.zip"): so o primeiro campo interessa. */
     private String baixarChecksum(String url) {
         if (url == null || url.isBlank()) {
             return null;
@@ -139,7 +140,7 @@ public class DownloadService {
             HttpResponse<String> resposta = http.send(
                     HttpRequest.newBuilder(URI.create(url)).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
-            return resposta.statusCode() == 200 ? resposta.body() : null;
+            return resposta.statusCode() == 200 ? resposta.body().trim().split("\\s+")[0] : null;
         } catch (Exception ignore) {
             return null;
         }

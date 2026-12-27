@@ -59,7 +59,7 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
             }
         });
         servidor.createContext("/a.zip.sha512", troca -> {
-            byte[] corpo = SHA512_VALIDO.getBytes(StandardCharsets.UTF_8);
+            byte[] corpo = (SHA512_VALIDO + "  a.zip\n").getBytes(StandardCharsets.UTF_8);
             troca.sendResponseHeaders(200, corpo.length);
             try (OutputStream saida = troca.getResponseBody()) {
                 saida.write(corpo);
