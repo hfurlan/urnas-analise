@@ -78,6 +78,21 @@ curl http://localhost:8080/api/carga/execucoes/1     # detalhe de uma execucao
 ```
 
 O status mostra execuções, inventário por camada/estado e rejeitados recentes.
+
+Além das tabelas de controle, cada etapa da carga emite logs de aplicação:
+início da execução (com ano/turnos/camadas/UFs e total de arquivos), início e
+fim de cada camada, início/conclusão de cada arquivo com progresso
+`concluidos/total`, downloads iniciados/retomados/concluídos e erros com
+stack trace (falha HTTP, checksum divergente, espaço em disco insuficiente,
+falha de ingestão). Os logs vão para o console e para
+`./logs/urnas-analise.log` (com rotação de 50 MB, 14 dias e teto de 2 GB),
+configuráveis pelas variáveis `LOG_LEVEL` e `LOG_FILE`. Para ver a carga
+acontecendo em tempo real:
+
+```bash
+tail -f logs/urnas-analise.log
+```
+
 Quais tabelas cada etapa popula, e por quê, está detalhado na seção 5.
 
 ## 5. Tabelas populadas pela carga

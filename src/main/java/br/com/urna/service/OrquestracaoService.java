@@ -13,6 +13,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +25,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class OrquestracaoService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrquestracaoService.class);
 
     private final CatalogoRepository catalogo;
     private final CargaRepository carga;
@@ -76,6 +80,8 @@ public class OrquestracaoService {
                 arquivos.size());
         executando = true;
         pararSolicitado.set(false);
+        log.info("carga iniciada: execucao={} ano={} turnos={} camadas={} ufs={} arquivos={}",
+                execucao, ano, turnosTexto, camadasFinais, ufs, arquivos.size());
         disparador.disparar(() -> executar(execucao, ano, turnos, ufs, arquivos));
         return execucao;
     }
@@ -83,22 +89,31 @@ public class OrquestracaoService {
     private void executar(long execucao, int ano, List<Integer> turnos, List<String> ufs,
                         List<ArquivoCatalogo> arquivos) {
         int concluidos = 0;
+        int total = arquivos.size();
         String estadoFinal = "CONCLUIDA";
         try {
             for (String camada : ordemCamadas) {
                 if (pararSolicitado.get()) {
                     estadoFinal = "PARADA";
+                    log.info("parada solicitada antes de iniciar a camada {}", camada);
                     break;
                 }
+                if (arquivos.stream().noneMatch(a -> a.camadaCodigo().equals(camada))) {
+                    continue;
+                }
+                log.info("camada {} iniciada (execucao {})", camada, execucao);
                 for (ArquivoCatalogo arquivo : arquivos) {
                     if (pararSolicitado.get()) {
                         estadoFinal = "PARADA";
+                        log.info("parada solicitada durante a camada {} (execucao {})", camada, execucao);
                         break;
                     }
                     if (!arquivo.camadaCodigo().equals(camada)) {
                         continue;
                     }
                     if (aplicarTurno(turnos, arquivo)) {
+                        log.debug("arquivo {} fora dos turnos solicitados: turno={}",
+                                arquivo.nome(), arquivo.turno());
                         continue;
                     }
                     try {
@@ -106,23 +121,31 @@ public class OrquestracaoService {
                         concluidos++;
                         carga.registrarProgresso(execucao, concluidos);
                         carga.checkpoint(execucao, arquivo.id(), 1, "{\"estado\":\"INGERIDO\"}");
+                        log.info("arquivo concluido: {} [{}] ({}/{} da execucao {})",
+                                arquivo.nome(), camada, concluidos, total, execucao);
                     } catch (Exception e) {
                         estadoFinal = "CONCLUIDA_COM_ERROS";
+                        log.error("falha ao processar arquivo {} [camada={}, execucao={}]: {}",
+                                arquivo.nome(), camada, execucao, e.getMessage(), e);
                         catalogo.registrarErro(arquivo.id(), e.getClass().getSimpleName()
                                 + ": " + e.getMessage());
                     }
                 }
+                log.info("camada {} encerrada (execucao {})", camada, execucao);
                 if ("PARADA".equals(estadoFinal)) {
                     break;
                 }
             }
             if ("CONCLUIDA".equals(estadoFinal)) {
+                log.info("reconstruindo dimensoes e resumos da eleicao {} (execucao {})", ano, execucao);
                 dimensao.reconstruir(ano);
                 resumo.atualizar();
             }
         } finally {
             carga.encerrarExecucao(execucao, estadoFinal);
             executando = false;
+            log.info("carga encerrada: execucao={} estado={} concluidos={} de {} arquivos",
+                    execucao, estadoFinal, concluidos, total);
         }
     }
 
@@ -138,9 +161,11 @@ public class OrquestracaoService {
         }
         atual = catalogo.listarPorArquivoId(arquivo.id()).getFirst();
         if (atual.estado() == EstadoArquivo.INGERIDO) {
+            log.info("arquivo ja ingerido em execucao anterior, pulando: {}", atual.nome());
             return; // ja concluido em execucao anterior: retomada pula
         }
         Path local = Path.of(atual.arquivoLocal());
+        log.info("ingestando arquivo {} [camada={}, execucao={}]", atual.nome(), atual.camada(), execucao);
         try (InputStream in = Files.newInputStream(local)) {
             Camada camada = atual.camada();
             switch (camada) {
@@ -156,6 +181,7 @@ public class OrquestracaoService {
 
     public void parar() {
         pararSolicitado.set(true);
+        log.info("parada cooperativa solicitada: a carga sera interrompida no proximo arquivo");
     }
 
     public void retomar(int ano, List<Integer> turnos, List<String> camadas, List<String> ufs) {
@@ -195,6 +221,7 @@ public class OrquestracaoService {
         } else {
             throw new IllegalArgumentException("escopo deve ser 'camada' ou 'eleicao'");
         }
+        log.warn("reinicializacao executada: escopo={} camada={} ano={}", escopo, camada, ano);
         Map<String, Object> resposta = new HashMap<>();
         resposta.put("reiniciado", true);
         resposta.put("escopo", escopo);

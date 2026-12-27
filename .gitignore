@@ -6,3 +6,4 @@ dados/
 .idea/
 *.iml
 .DS_Store
+logs/

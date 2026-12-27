@@ -1,6 +1,8 @@
 package br.com.urna.service;
 
 import br.com.urna.repository.CargaRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -12,6 +14,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class CargaRecuperacao implements ApplicationRunner {
 
+    private static final Logger log = LoggerFactory.getLogger(CargaRecuperacao.class);
+
     private final CargaRepository carga;
 
     public CargaRecuperacao(CargaRepository carga) {
@@ -20,6 +24,9 @@ public class CargaRecuperacao implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        carga.abortarExecucoesOrfas();
+        int abortadas = carga.abortarExecucoesOrfas();
+        if (abortadas > 0) {
+            log.warn("{} execucao(es) de carga marcadas como ABORTADA(S) na inicializacao", abortadas);
+        }
     }
 }
