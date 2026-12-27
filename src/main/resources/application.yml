@@ -20,6 +20,18 @@ management:
       exposure:
         include: health,info
 
+logging:
+  level:
+    br.com.urna: ${LOG_LEVEL:INFO}
+    org.springframework: WARN
+  file:
+    name: ${LOG_FILE:./logs/urnas-analise.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 14
+      total-size-cap: 2GB
+
 urna:
   catalogo-base-url: https://dadosabertos.tse.jus.br
   staging-dir: ./staging
