@@ -33,6 +33,9 @@ public class BuIngestaoService {
     private record ChaveBoletim(String uf, int municipio, int zona, int secao, int turno) {
     }
 
+    private record Boletim(long id, int aptos, int comparecimento) {
+    }
+
     private final JdbcTemplate jdbc;
     private final BrutoRepository bruto;
     private final CargaRepository carga;
@@ -51,7 +54,7 @@ public class BuIngestaoService {
     public void ingestarZipBweb(ArquivoCatalogo arquivo, InputStream zipStream) throws Exception {
         jdbc.update("delete from bu_voto where arquivo_id = ?", arquivo.id());
         jdbc.update("delete from boletim_urna where arquivo_id = ?", arquivo.id());
-        Map<ChaveBoletim, Long> boletins = new HashMap<>();
+        Map<ChaveBoletim, Boletim> boletins = new HashMap<>();
         long votos = 0;
         try (ZipInputStream zip = new ZipInputStream(zipStream)) {
             ZipEntry entrada;
@@ -72,7 +75,7 @@ public class BuIngestaoService {
                 "{\"boletins\":" + boletins.size() + ",\"votos\":" + votos + "}");
     }
 
-    private String[] proximoVoto(ArquivoCatalogo arquivo, LeitorCsv leitor, Map<ChaveBoletim, Long> boletins) {
+    private String[] proximoVoto(ArquivoCatalogo arquivo, LeitorCsv leitor, Map<ChaveBoletim, Boletim> boletins) {
         CsvTabela.Linha l;
         while ((l = leitor.proxima()) != null) {
             String uf = l.texto("SG_UF", "UF");
@@ -86,13 +89,18 @@ public class BuIngestaoService {
                 continue;
             }
             ChaveBoletim chave = new ChaveBoletim(uf, municipio, zona, secao, turno);
-            Long boletim = boletins.get(chave);
+            int aptos = zeroSeNulo(numeroInt(l.numero("QT_APTOS")));
+            int comparecimento = zeroSeNulo(numeroInt(l.numero("QT_COMPARECIMENTO")));
+            Boletim boletim = boletins.get(chave);
             if (boletim == null) {
-                boletim = gravarBoletim(arquivo.id(), chave, l);
+                boletim = new Boletim(gravarBoletim(arquivo.id(), chave, l), aptos, comparecimento);
+                boletins.put(chave, boletim);
+            } else if (aptos > boletim.aptos() || comparecimento > boletim.comparecimento()) {
+                boletim = ampliarEleitorado(boletim, aptos, comparecimento);
                 boletins.put(chave, boletim);
             }
             return new String[] {
-                    boletim.toString(),
+                    Long.toString(boletim.id()),
                     arquivo.id().toString(),
                     l.numero("CD_CARGO", "CD_CARGO_PLEITO", "CD_CARGO_PERGUNTA"),
                     l.texto("NR_VOTAVEL", "NR_VOTAVEL_1"),
@@ -101,6 +109,19 @@ public class BuIngestaoService {
                     l.numero("QT_VOTOS")};
         }
         return null;
+    }
+
+    /**
+     * Aptos e comparecimento variam por cargo na mesma secao (quem vota em
+     * transito, por exemplo, pode votar so para presidente). O boletim guarda o
+     * maior valor, que e o eleitorado da urna.
+     */
+    private Boletim ampliarEleitorado(Boletim atual, int aptos, int comparecimento) {
+        Boletim novo = new Boletim(atual.id(), Math.max(atual.aptos(), aptos),
+                Math.max(atual.comparecimento(), comparecimento));
+        jdbc.update("update boletim_urna set qt_aptos = ?, qt_comparecimento = ? where id = ?",
+                novo.aptos(), novo.comparecimento(), novo.id());
+        return novo;
     }
 
     private Long gravarBoletim(long arquivoId, ChaveBoletim chave, CsvTabela.Linha l) {
@@ -228,6 +249,10 @@ public class BuIngestaoService {
         List<String> chaves = new ArrayList<>();
         raiz.fieldNames().forEachRemaining(chaves::add);
         return String.join(",", chaves);
+    }
+
+    private static int zeroSeNulo(Integer valor) {
+        return valor == null ? 0 : valor;
     }
 
     private static Integer numeroInt(String texto) {

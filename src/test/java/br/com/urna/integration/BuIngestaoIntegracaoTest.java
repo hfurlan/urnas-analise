@@ -78,6 +78,30 @@ class BuIngestaoIntegracaoTest extends PostgresTestSupport {
     }
 
     @Test
+    void boletimGuardaOMaiorEleitoradoEntreOsCargos() throws Exception {
+        StringBuilder csv = new StringBuilder();
+        csv.append("SG_UF;CD_MUNICIPIO;NR_ZONA;NR_SECAO;NR_TURNO;CD_CARGO_PERGUNTA;NR_VOTAVEL;")
+           .append("QT_VOTOS;QT_APTOS;QT_COMPARECIMENTO\n");
+        csv.append("MG;43100;1;10;1;3;10;150;200;150\n");
+        csv.append("MG;43100;1;10;1;1;10;165;220;165\n");
+        csv.append("MG;43100;1;10;1;6;1010;150;200;150\n");
+        Path zip = FixturesCarga.zipComEntradas(pastaTemporaria, "bweb_transito.zip",
+                Map.of("transito.csv", FixturesCarga.csv(csv)));
+
+        FixturesCarga.inserirArquivo(catalogo, "bu-transito", "resultados-2026-boletim-de-urna",
+                "MG - Boletim de Urna - Primeiro turno", zip.toUri().toString(), "bu", "bweb", "MG", 1);
+        ArquivoCatalogo arquivo = FixturesCarga.buscar(catalogo, "bu-transito");
+
+        try (var entrada = Files.newInputStream(zip)) {
+            ingestao.ingestarZipBweb(arquivo, entrada);
+        }
+
+        assertEquals("220 165", jdbc.queryForObject(
+                "select concat_ws(' ', qt_aptos, qt_comparecimento) from boletim_urna", String.class));
+        assertEquals(3L, jdbc.queryForObject("select count(*) from bu_voto", Long.class));
+    }
+
+    @Test
     void linhaSemChaveObrigatoriaGeraRejeitadoSemAbortar() throws Exception {
         StringBuilder csv = new StringBuilder();
         csv.append("DT_ELEICAO;SG_UF;CD_MUNICIPIO;NR_ZONA;NR_TURNO;CD_CARGO;QT_VOTOS\n");
