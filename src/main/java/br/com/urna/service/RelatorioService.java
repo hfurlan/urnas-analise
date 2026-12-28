@@ -47,7 +47,6 @@ public class RelatorioService {
     }
 
     public long gerar(String escopo) {
-        resumo.atualizar();
         Map<String, Integer> execucoes = new LinkedHashMap<>();
         execucoes.put("conferencia-totais", conferencia.executar());
         execucoes.put("sanidade", sanidade.executar());

@@ -41,12 +41,11 @@ public abstract class PostgresTestSupport {
     protected void limparTabelasDeDados() {
         jdbc.update("truncate table carga_rejeitado, carga_metadado, carga_checkpoint, carga_arquivo, "
                 + "carga_execucao restart identity");
-        jdbc.update("truncate table bu_voto, boletim_urna, urna_log_evento, urna_log_resumo, "
-                + "rdv_metrica_urna, analise_achado, relatorio restart identity");
+        jdbc.update("truncate table bu_voto, boletim_urna, urna_log_evento, urna_log, "
+                + "urna_log_tipo, analise_achado, relatorio restart identity");
         jdbc.update("truncate table bruto_votacao_secao, bruto_votacao_candidato_munzona, "
                 + "bruto_votacao_partido_munzona, bruto_detalhe_votacao_munzona, "
-                + "bruto_detalhe_votacao_secao, bruto_relatorio_totalizacao, "
-                + "bruto_historico_totalizacao, bruto_gedai_log, bruto_correspondencia restart identity");
+                + "bruto_detalhe_votacao_secao, bruto_correspondencia restart identity");
         jdbc.update("truncate table candidato, partido, municipio, zona, secao, aptos restart identity");
     }
 }

@@ -38,4 +38,3 @@ urna:
   reports-dir: ./reports
   manter-zips: false
   marca-agua-bytes: 10737418240
-  ordem-camadas: csv,correspondencia,gedai,bu,transmitidos,rdv-vota,log

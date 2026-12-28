@@ -41,7 +41,7 @@ public class ConferenciaTotaisService {
                 """);
         for (Map<String, Object> d : divergencias) {
             achados.registrar(ROTINA, "divergencia-csv-bu", "ALTA",
-                    texto(d.get("uf")), inteiro(d.get("turno")), null, null, null,
+                    texto(d.get("uf")), null, null, null, null,
                     inteiro(d.get("turno")), inteiro(d.get("cd_cargo")),
                     texto(d.get("nm_votavel")),
                     decimal(d.get("qt_votos_csv")), decimal(d.get("qt_votos_bu")),

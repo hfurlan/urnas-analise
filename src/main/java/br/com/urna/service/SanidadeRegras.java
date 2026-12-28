@@ -18,17 +18,10 @@ public final class SanidadeRegras {
         return esperado != obtido;
     }
 
-    public static boolean intervaloSuspeito(Integer duracaoSegundos, Integer totalVotos) {
-        if (duracaoSegundos == null || totalVotos == null || totalVotos <= 0) {
-            return false;
-        }
-        double medio = (double) duracaoSegundos / totalVotos;
-        return medio < 1.0 || medio > 600.0;
-    }
-
     public static String severidadePara(String tipo) {
         return switch (tipo) {
-            case "comparecimento-maior-aptos", "votos-maiores-aptos" -> "ALTA";
+            case "comparecimento-maior-aptos", "votos-maiores-aptos",
+                 "votos-diferentes-comparecimento" -> "ALTA";
             case "bu-ausente", "bu-duplicado", "munzona-inconsistente" -> "MEDIA";
             default -> "INFO";
         };

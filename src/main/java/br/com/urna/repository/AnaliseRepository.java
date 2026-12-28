@@ -45,7 +45,7 @@ public class AnaliseRepository {
         }
         return jdbc.queryForList("""
                 select * from analise_achado""" + filtros + """
-                 order by severidade, diferenca desc nulls last, id
+                 order by array_position(array['ALTA', 'MEDIA', 'INFO'], severidade::text), diferenca desc nulls last, id
                 limit """ + limiteFinal, args.toArray());
     }
 

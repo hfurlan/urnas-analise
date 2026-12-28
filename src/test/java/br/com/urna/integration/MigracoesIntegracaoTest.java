@@ -26,11 +26,10 @@ class MigracoesIntegracaoTest extends PostgresTestSupport {
                 "carga_rejeitado",
                 "bruto_votacao_secao", "bruto_votacao_candidato_munzona",
                 "bruto_votacao_partido_munzona", "bruto_detalhe_votacao_munzona",
-                "bruto_detalhe_votacao_secao", "bruto_relatorio_totalizacao",
-                "bruto_historico_totalizacao", "bruto_gedai_log", "bruto_correspondencia",
+                "bruto_detalhe_votacao_secao", "bruto_correspondencia",
                 "partido", "candidato", "municipio", "zona", "secao", "aptos",
-                "boletim_urna", "bu_voto", "urna_log_evento", "urna_log_resumo",
-                "rdv_metrica_urna", "analise_achado", "relatorio");
+                "boletim_urna", "bu_voto", "urna_log", "urna_log_tipo", "urna_log_evento",
+                "analise_achado", "relatorio");
         List<String> existentes = jdbc.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public'",
                 String.class);
@@ -41,6 +40,7 @@ class MigracoesIntegracaoTest extends PostgresTestSupport {
 
     @Test
     void visoesMaterializadasExistemEAceitamRefresh() {
+        limparTabelasDeDados(); // o Postgres e compartilhado com as demais suites
         for (String visao : List.of("mv_resumo_cargo_uf", "mv_resumo_candidato_munzona",
                 "mv_resumo_comparecimento", "mv_resumo_bu_cargo_uf", "mv_resumo_origem")) {
             jdbc.update("refresh materialized view " + visao);

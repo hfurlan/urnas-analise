@@ -18,7 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +41,7 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
 
     private DownloadService downloadComMarcaDagua(long marcaAgua) {
         AppProperties props = new AppProperties("http://localhost", pastaTemporaria.toString(),
-                pastaTemporaria.resolve("reports").toString(), true, marcaAgua, List.of());
+                pastaTemporaria.resolve("reports").toString(), true, marcaAgua);
         return new DownloadService(catalogo, props, marcaAgua);
     }
 
@@ -60,7 +59,7 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
             }
         });
         servidor.createContext("/a.zip.sha512", troca -> {
-            byte[] corpo = SHA512_VALIDO.getBytes(StandardCharsets.UTF_8);
+            byte[] corpo = (SHA512_VALIDO + "  a.zip\n").getBytes(StandardCharsets.UTF_8);
             troca.sendResponseHeaders(200, corpo.length);
             try (OutputStream saida = troca.getResponseBody()) {
                 saida.write(corpo);
@@ -78,6 +77,24 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
             try (OutputStream saida = troca.getResponseBody()) {
                 saida.write(corpo);
             }
+        });
+        // sem .sha512 (404): so o conteudo final comprova a retomada
+        servidor.createContext("/range/r.zip", troca -> {
+            String range = troca.getRequestHeaders().getFirst("Range");
+            int inicio = range == null ? 0 : Integer.parseInt(range.replaceAll("\\D", ""));
+            if (inicio >= CONTEUDO.length) {
+                troca.sendResponseHeaders(416, -1);
+                troca.close();
+                return;
+            }
+            troca.sendResponseHeaders(range == null ? 200 : 206, CONTEUDO.length - inicio);
+            try (OutputStream corpo = troca.getResponseBody()) {
+                corpo.write(CONTEUDO, inicio, CONTEUDO.length - inicio);
+            }
+        });
+        servidor.createContext("/range/r.zip.sha512", troca -> {
+            troca.sendResponseHeaders(404, -1);
+            troca.close();
         });
         servidor.createContext("/c.zip", troca -> troca.sendResponseHeaders(200, -1));
         servidor.start();
@@ -118,6 +135,33 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
     }
 
     @Test
+    void retomadaContinuaDoTrechoJaBaixado() throws Exception {
+        assertConteudoAposParcial("dl-r1", "/range/r.zip", java.util.Arrays.copyOf(CONTEUDO, 8));
+    }
+
+    @Test
+    void retomadaComServidorSemRangeSubstituiOTrecho() throws Exception {
+        assertConteudoAposParcial("dl-r2", "/a.zip", java.util.Arrays.copyOf(CONTEUDO, 8));
+    }
+
+    @Test
+    void trechoRecusadoPeloServidorBaixaDoInicio() throws Exception {
+        assertConteudoAposParcial("dl-r3", "/range/r.zip", new byte[CONTEUDO.length + 5]);
+    }
+
+    private void assertConteudoAposParcial(String recurso, String caminho, byte[] trecho) throws Exception {
+        long id = FixturesCarga.inserirArquivo(catalogo, recurso, "resultados-2026", recurso,
+                BASE_URL + caminho, "csv", "votacao_secao", "MG", 1);
+        Path staging = Files.createDirectories(pastaTemporaria.resolve("staging"));
+        Files.write(staging.resolve(id + "-" + recurso + ".part"), trecho);
+
+        assertTrue(downloadPadrao.garantirBaixado(FixturesCarga.buscar(catalogo, recurso)));
+
+        Path local = Path.of(FixturesCarga.buscar(catalogo, recurso).arquivoLocal());
+        assertEquals(new String(CONTEUDO, StandardCharsets.UTF_8), Files.readString(local));
+    }
+
+    @Test
     void checksumDivergenteRegistraErroENaoMoveParaBaixado() throws Exception {
         FixturesCarga.inserirArquivo(catalogo, "dl-b", "resultados-2026", "pacote-b",
                 BASE_URL + "/b.zip", "csv", "votacao_secao", "MG", 1);
@@ -155,7 +199,7 @@ class DownloadIntegracaoTest extends PostgresTestSupport {
         assertEquals(Camada.CSV, baixado.camada());
         DownloadService descartavel = new DownloadService(catalogo,
                 new AppProperties("http://localhost", pastaTemporaria.resolve("staging").toString(),
-                        pastaTemporaria.resolve("reports").toString(), false, 0L, List.of()), 0L);
+                        pastaTemporaria.resolve("reports").toString(), false, 0L), 0L);
         descartavel.descartarSeConfigurado(baixado);
         String local = jdbc.queryForObject(
                 "select arquivo_local from carga_arquivo where resource_id = 'dl-d'", String.class);

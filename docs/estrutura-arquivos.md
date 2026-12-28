@@ -13,7 +13,7 @@ planejamento; a descoberta em tempo de execução é feita pela API CKAN
 |---|---|---|---|
 | `resultados-{ano}` | CSV | CSVs de votação, apuração e relatórios de totalização | 63 |
 | `resultados-{ano}-boletim-de-urna` | BU | Zips `bweb` por UF/turno com o Boletim de Urna em CSV | 112 |
-| `resultados-{ano}-arquivos-transmitidos-para-totalizacao` | TRANSMITIDOS | Pacotes transmitidos contendo BU, LOG, RDV e VOTA (situação "Totalizado") | 56 |
+| `resultados-{ano}-arquivos-transmitidos-para-totalizacao` | TRANSMITIDOS | Pacotes transmitidos; só os logs das urnas são lidos | 56 |
 | `resultados-{ano}-logs-do-sistema-de-preparacao-das-urnas-eletronicas-gedai` | GEDAI | Logs do Gedai por UF/turno | por ano |
 | `resultados-{ano}-correspondencias-esperadas-e-efetivadas-{turno}` | CORRESPONDENCIA | Correspondências esperadas/efetivadas por UF | por turno |
 
@@ -23,8 +23,10 @@ verifica o checksum quando o arquivo correspondente existe.
 ## 2. Camada CSV (dataset `resultados-{ano}`)
 
 Zips com um CSV (ou um CSV por município) usando **ponto e vírgula** como
-separador, com aspas duplas para valores que contêm o separador. Encoding pode
-variar entre UTF-8 e Latin-1; o ingestor detecta por amostra/BOM. O cabeçalho
+separador, com aspas duplas para valores que contêm o separador. Os zips
+nacionais trazem um CSV por UF mais um `_BRASIL.csv` que repete todas as linhas
+e é ignorado. O encoding (Latin-1 em 2026) é resolvido linha a linha: UTF-8
+quando válido, senão Windows-1252. O cabeçalho
 varia por eleição, por isso a leitura é sempre dinâmica e o cabeçalho completo é
 registrado em `carga_metadado(tipo='cabecalho_csv')`.
 
@@ -40,27 +42,22 @@ Recursos esperados (padrão de URL no CDN):
   → `bruto_detalhe_votacao_secao` (aptos/comparecimento/brancos/nulos por seção).
 - `…/odsele/detalhe_votacao_munzona/detalhe_votacao_munzona_{ano}.zip`
   → `bruto_detalhe_votacao_munzona`.
-- `…/odsele/relatorio_resultado_totalizacao/Relatorio_Resultado_Totalizacao_{ano}_{UF}.zip`
-  → `bruto_relatorio_totalizacao` (linha inteira preservada em `payload` jsonb).
-- `…/eleicoes{ano}/historicototalizacao/Historico_Totalizacao_Presidente_BR_{1T|2T}_{ano}.zip`
-  → `bruto_historico_totalizacao` (turno extraído do padrão `_1T_`/`_2T_`).
+
+Os relatórios e o histórico de totalização não são carregados.
 
 Campos mapeados por tipo (com aliases aceitos pelo parser):
 
 - votação por seção: `SG_UF`, `CD_MUNICIPIO`, `NM_MUNICIPIO`, `NR_ZONA`,
   `NR_SECAO`, `NR_TURNO`, `CD_CARGO`, `NR_VOTAVEL`, `NM_VOTAVEL`,
-  `NR_PARTIDO`, `SG_PARTIDO`, `QT_VOTOS`;
+  `NR_PARTIDO`, `SG_PARTIDO`, `QT_VOTOS`, `SQ_CANDIDATO`;
 - detalhes: `QT_APTOS`, `QT_COMPARECIMENTO`, `QT_ABSTENCOES`, `QT_BRANCOS`,
-  `QT_NULOS`, `QT_ANULADOS`;
+  `QT_NULOS`, `QT_ANULADOS`; por seção, também `NR_LOCAL_VOTACAO`,
+  `NM_LOCAL_VOTACAO` e `DS_LOCAL_VOTACAO_ENDERECO`;
 - candidato/munzona: `SQ_CANDIDATO`, `NR_CANDIDATO`, `NM_CANDIDATO`.
-
-Cada linha carrega ainda o registro original completo em `payload` (jsonb),
-permitindo reprocessamento de colunas desconhecidas sem reingestão.
 
 ## 3. Camada BU (`boletim-de-urna`)
 
-Zips `bweb_{turno}_{UF}_{timestamp}.zip` contendo CSVs de Boletim de Urna por
-município, com o mesmo dialeto de separador/encoding dos CSVs do Repositório.
+Zips `bweb_{turno}_{UF}_{timestamp}.zip` com um CSV de Boletim de Urna, com o mesmo dialeto de separador/encoding dos CSVs do Repositório.
 O ingestor normaliza:
 
 - `boletim_urna`: uma linha por (UF, município, zona, seção, turno), com
@@ -72,41 +69,39 @@ A UF e o turno são extraídos do nome/URL do recurso; o cabeçalho é detectado
 dinamicamente. Linhas sem chave obrigatória vão para `carga_rejeitado`
 (motivo `linha-bweb-sem-chave`) sem interromper a carga.
 
-## 4. Camada TRANSMITIDOS (BU/LOG/RDV/VOTA)
+## 4. Camada TRANSMITIDOS (logs das urnas)
 
-Pacote por UF/turno com os arquivos transmitidos para totalização. O conteúdo
-varia de formato entre eleições (JSON dominante). O roteador de entradas
-encaminha cada arquivo pelo nome:
+Pacote por UF/turno (`bu_imgbu_logjez_rdv_vscmr_{ano}_{turno}t_{UF}.zip`; SP passa de
+25 GB, em zip64). Cada seção tem cinco entradas, com o prefixo
+`o{pleito:5}{uf}{municipio:5}{zona:4}{secao:4}`:
 
-- entradas contendo `bu` e terminando em `.json` → parser BU defensivo. A
-  estrutura interna muda entre eleições; quando não reconhecida, o arquivo é
-  registrado em `carga_rejeitado` (`bu-json-estrutura-nao-mapeada`) com as
-  chaves de topo para inspeção. A cobertura completa do BU vem da camada
-  `bweb`, que é tabular e completa;
-- entradas contendo `log` → parser de eventos: objetos com campo de data/hora e
-  campo descritivo geram linhas em `urna_log_evento` e o resumo por urna em
-  `urna_log_resumo` (total de eventos, total de erros por menção a "erro");
-- entradas contendo `rdv` ou `vota` → extração **somente de métricas
-  agregadas** por urna/cargo em `rdv_metrica_urna`: total de votos, primeiro e
-  último voto, duração, histograma de intervalos entre votos (0-1s, 1-3s,
-  3-10s, 10s+) e votos por minuto. O bruto nunca é retido por padrão.
+| Entrada | Conteúdo | Uso |
+|---|---|---|
+| `-log.jez` | zip com `logd.dat` (e, às vezes, `.jez` de antes de uma troca) | lido por Range e resumido em `urna_log` |
+| `-bu.dat`, `-rdv.dat` | boletim e registro digital do voto, em ASN.1 | só a posição é gravada |
+| `-imgbu.dat`, `-vota.vsc` | imagem do boletim e assinaturas | ignorados |
 
-## 5. Camadas GEDAI e CORRESPONDENCIA
+`logd.dat` é texto Latin-1 separado por TAB: data/hora, nível, serial da urna,
+aplicativo, mensagem e hash. Cobre a urna desde a preparação, e o do 2º turno repete o
+1º; por isso só entram eventos da data da votação (um dia de folga). Um atendimento vai
+de `Identificador do eleitor digitado pelo mesário` até `O voto do eleitor foi computado`.
 
-CSVs por UF/turno. Cada linha é preservada integralmente em payload jsonb:
+## 5. Camada CORRESPONDENCIA
 
-- `bruto_gedai_log` (logs de preparação das urnas);
-- `bruto_correspondencia` (correspondências esperadas/efetivadas).
+CSVs por UF/turno, em um dataset por turno. Cada linha é preservada
+integralmente em payload jsonb em `bruto_correspondencia` (correspondências
+esperadas/efetivadas). Os logs do Gedai não são carregados.
 
-As rotinas de análise examinam esses payloads por padrões textuais (por
-exemplo, correspondências não efetivadas).
+Na efetivada, `TP_DIVERGENCIA = 'C'` indica urna (carga) diferente da esperada, e
+`CD_ORIGEM_VOTO` diz de onde veio o voto: `U` urna da seção, `C` sistema de apuração,
+`R`/`B` boletim recuperado.
 
 ## 6. Tabelas de controle
 
 - `carga_arquivo`: um recurso por linha, com `estado`
   (`DESCOBERTO → BAIXANDO → BAIXADO → INGERIDO`, ou `ERRO`), bytes, checksum
   sha512 calculado, caminho local e classificação (camada/tipo/UF/turno);
-- `carga_execucao`: execuções com camadas/UFs/turnos, progresso e estado final
+- `carga_execucao`: execuções com ano, progresso e estado final
   (`CONCLUIDA`, `PARADA`, `CONCLUIDA_COM_ERROS`);
 - `carga_checkpoint`: um por arquivo (retomada);
 - `carga_metadado`: cabeçalhos CSV detectados e resumos de ingestão;
@@ -116,6 +111,6 @@ exemplo, correspondências não efetivadas).
 
 O TSE alerta que layouts mudam por eleição (e publica um "leia-me" em cada
 pacote). As defesas do pipeline são: detecção dinâmica de cabeçalho com
-aliases, payload jsonb com a linha original, classificação de recursos por
+aliases, classificação de recursos por
 padrões de URL/nome (não por posição) e registro de rejeitados com motivo
 para inspeção posterior.

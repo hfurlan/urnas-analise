@@ -5,7 +5,6 @@ import br.com.urna.domain.Camada;
 import br.com.urna.domain.EstadoArquivo;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -39,27 +38,16 @@ public class CatalogoRepository {
                 resourceId, dataset, nome, url, checksumUrl, camada.codigo(), tipo, uf, turno, ano);
     }
 
-    /** Recursos elegiveis a execucao (ignora checksums soltos e tipos fora de carga). */
-    public List<ArquivoCatalogo> listarExecutaveis(int ano, List<String> camadas, List<String> ufs) {
-        StringBuilder sql = new StringBuilder("""
+    /** Recursos do ano ainda nao ingeridos (ignora checksums soltos e tipos fora de carga). */
+    public List<ArquivoCatalogo> listarPendentes(int ano) {
+        return jdbc.query("""
                 select id, resource_id, dataset, nome, url,
                        coalesce(checksum_url, url || '.sha512') as checksum_url,
                        camada, tipo, uf, turno, estado, arquivo_local
                 from carga_arquivo
-                where ano = ? and tipo <> 'checksum' and tipo <> 'outro'
-                """);
-        List<Object> args = new ArrayList<>();
-        args.add(ano);
-        if (camadas != null && !camadas.isEmpty()) {
-            sql.append(" and camada in (").append(marcadores(camadas.size())).append(") ");
-            args.addAll(camadas);
-        }
-        if (ufs != null && !ufs.isEmpty()) {
-            sql.append(" and (uf is null or uf in (").append(marcadores(ufs.size())).append(")) ");
-            args.addAll(ufs);
-        }
-        sql.append(" order by camada, uf nulls last, id");
-        return jdbc.query(sql.toString(), this::mapear, args.toArray());
+                where ano = ? and estado <> 'INGERIDO' and tipo not in ('checksum', 'outro')
+                order by uf nulls last, id
+                """, this::mapear, ano);
     }
 
     public List<ArquivoCatalogo> listarPorEstado(EstadoArquivo estado) {
@@ -137,10 +125,6 @@ public class CatalogoRepository {
                 turno,
                 estadoTexto == null ? null : EstadoArquivo.valueOf(estadoTexto),
                 rs.getString("arquivo_local"));
-    }
-
-    private static String marcadores(int n) {
-        return String.join(",", java.util.Collections.nCopies(n, "?"));
     }
 
     private static String truncar(String texto) {

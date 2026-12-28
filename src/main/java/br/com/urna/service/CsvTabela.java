@@ -2,10 +2,12 @@ package br.com.urna.service;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Especificacao de tabela bruta para COPY: colunas SQL fixas + mapper de linha
- * CSV (cabecalho detectado dinamicamente). O payload guarda a linha inteira.
+ * CSV (cabecalho detectado dinamicamente). So a correspondencia, sem colunas
+ * proprias, guarda a linha inteira em payload.
  */
 public final class CsvTabela {
 
@@ -14,24 +16,32 @@ public final class CsvTabela {
 
     /** Linha CSV ja casada com o cabecalho. */
     public static final class Linha {
+        /** Marcadores do TSE para "sem valor". */
+        private static final Set<String> NULOS = Set.of("#NULO#", "#NULO", "#NE#", "#NE", "-1");
+
         private final Map<String, Integer> indices;
         private final String[] valores;
 
-        public Linha(String[] cabecalho, String[] valores) {
-            this.indices = new LinkedHashMap<>();
-            for (int i = 0; i < cabecalho.length; i++) {
-                this.indices.put(cabecalho[i].trim().toUpperCase(), i);
-            }
+        Linha(Map<String, Integer> indices, String[] valores) {
+            this.indices = indices;
             this.valores = valores;
+        }
+
+        /** Posicao de cada coluna; calculada uma vez por arquivo. */
+        static Map<String, Integer> indexar(String[] cabecalho) {
+            Map<String, Integer> indices = new LinkedHashMap<>();
+            for (int i = 0; i < cabecalho.length; i++) {
+                indices.put(cabecalho[i].trim().toUpperCase(), i);
+            }
+            return indices;
         }
 
         public String texto(String... chaves) {
             for (String chave : chaves) {
-                Integer idx = indices.get(chave.trim().toUpperCase());
+                Integer idx = indices.get(chave);
                 if (idx != null && idx < valores.length) {
                     String valor = valores[idx];
-                    if (valor != null && !valor.isBlank() && !"#NULO#".equalsIgnoreCase(valor.trim())
-                            && !"-1".equals(valor.trim())) {
+                    if (valor != null && !valor.isBlank() && !NULOS.contains(valor.trim())) {
                         return valor.trim();
                     }
                 }
@@ -44,8 +54,19 @@ public final class CsvTabela {
             if (valor == null) {
                 return null;
             }
-            String limpo = valor.replace(".", "").replace(",", ".");
-            return limpo;
+            return valor.replace(".", "").replace(",", ".");
+        }
+
+        /** Soma das colunas informadas, ou null se nenhuma tiver valor. */
+        public String soma(String... chaves) {
+            Long total = null;
+            for (String chave : chaves) {
+                String valor = numero(chave);
+                if (valor != null) {
+                    total = (total == null ? 0 : total) + Long.parseLong(valor);
+                }
+            }
+            return total == null ? null : total.toString();
         }
 
         public String[] valores() {
@@ -66,7 +87,7 @@ public final class CsvTabela {
             case "votacao_secao" -> new Espec("bruto_votacao_secao",
                     new String[] {"arquivo_id", "uf", "cd_municipio", "nm_municipio", "nr_zona", "nr_secao",
                             "turno", "cd_cargo", "nr_votavel", "nm_votavel", "nr_partido", "sg_partido",
-                            "qt_votos", "payload"},
+                            "qt_votos", "sq_candidato"},
                     (arquivoId, l) -> new String[] {
                             String.valueOf(arquivoId),
                             l.texto("SG_UF", "UF"),
@@ -81,12 +102,12 @@ public final class CsvTabela {
                             l.numero("NR_PARTIDO"),
                             l.texto("SG_PARTIDO"),
                             l.numero("QT_VOTOS"),
-                            payload(l)});
+                            l.numero("SQ_CANDIDATO")});
 
             case "votacao_candidato_munzona" -> new Espec("bruto_votacao_candidato_munzona",
                     new String[] {"arquivo_id", "uf", "cd_municipio", "nm_municipio", "nr_zona", "turno",
                             "cd_cargo", "sq_candidato", "nr_candidato", "nm_candidato", "nr_partido",
-                            "sg_partido", "qt_votos", "payload"},
+                            "sg_partido", "qt_votos"},
                     (arquivoId, l) -> new String[] {
                             String.valueOf(arquivoId),
                             l.texto("SG_UF", "UF"),
@@ -100,12 +121,11 @@ public final class CsvTabela {
                             l.texto("NM_VOTAVEL", "NM_CANDIDATO", "NM_URNA_CANDIDATO"),
                             l.numero("NR_PARTIDO"),
                             l.texto("SG_PARTIDO"),
-                            l.numero("QT_VOTOS"),
-                            payload(l)});
+                            l.numero("QT_VOTOS", "QT_VOTOS_NOMINAIS")});
 
             case "votacao_partido_munzona" -> new Espec("bruto_votacao_partido_munzona",
                     new String[] {"arquivo_id", "uf", "cd_municipio", "nm_municipio", "nr_zona", "turno",
-                            "nr_partido", "sg_partido", "qt_votos", "payload"},
+                            "nr_partido", "sg_partido", "qt_votos"},
                     (arquivoId, l) -> new String[] {
                             String.valueOf(arquivoId),
                             l.texto("SG_UF", "UF"),
@@ -115,13 +135,12 @@ public final class CsvTabela {
                             l.numero("NR_TURNO"),
                             l.numero("NR_PARTIDO"),
                             l.texto("SG_PARTIDO"),
-                            l.numero("QT_VOTOS"),
-                            payload(l)});
+                            l.soma("QT_VOTOS", "QT_TOTAL_VOTOS_LEG_VALIDOS", "QT_VOTOS_NOMINAIS_VALIDOS")});
 
             case "detalhe_votacao_munzona" -> new Espec("bruto_detalhe_votacao_munzona",
                     new String[] {"arquivo_id", "uf", "cd_municipio", "nm_municipio", "nr_zona", "turno",
                             "cd_cargo", "qt_aptos", "qt_comparecimento", "qt_abstencoes", "qt_brancos",
-                            "qt_nulos", "qt_anulados", "payload"},
+                            "qt_nulos", "qt_anulados"},
                     (arquivoId, l) -> new String[] {
                             String.valueOf(arquivoId),
                             l.texto("SG_UF", "UF"),
@@ -133,15 +152,15 @@ public final class CsvTabela {
                             l.numero("QT_APTOS"),
                             l.numero("QT_COMPARECIMENTO"),
                             l.numero("QT_ABSTENCOES"),
-                            l.numero("QT_BRANCOS"),
-                            l.numero("QT_NULOS"),
-                            l.numero("QT_ANULADOS"),
-                            payload(l)});
+                            l.numero("QT_BRANCOS", "QT_VOTOS_BRANCOS"),
+                            l.numero("QT_NULOS", "QT_TOTAL_VOTOS_NULOS"),
+                            l.numero("QT_ANULADOS", "QT_TOTAL_VOTOS_ANULADOS")});
 
             case "detalhe_votacao_secao" -> new Espec("bruto_detalhe_votacao_secao",
                     new String[] {"arquivo_id", "uf", "cd_municipio", "nm_municipio", "nr_zona", "nr_secao",
                             "turno", "cd_cargo", "qt_aptos", "qt_comparecimento", "qt_abstencoes",
-                            "qt_brancos", "qt_nulos", "qt_anulados", "payload"},
+                            "qt_brancos", "qt_nulos", "qt_anulados", "nr_local_votacao",
+                            "nm_local_votacao", "ds_local_votacao_endereco"},
                     (arquivoId, l) -> new String[] {
                             String.valueOf(arquivoId),
                             l.texto("SG_UF", "UF"),
@@ -154,32 +173,12 @@ public final class CsvTabela {
                             l.numero("QT_APTOS"),
                             l.numero("QT_COMPARECIMENTO"),
                             l.numero("QT_ABSTENCOES"),
-                            l.numero("QT_BRANCOS"),
-                            l.numero("QT_NULOS"),
-                            l.numero("QT_ANULADOS"),
-                            payload(l)});
-
-            case "relatorio_totalizacao" -> new Espec("bruto_relatorio_totalizacao",
-                    new String[] {"arquivo_id", "uf", "turno", "payload"},
-                    (arquivoId, l) -> new String[] {
-                            String.valueOf(arquivoId),
-                            l.texto("SG_UF", "UF"),
-                            l.numero("NR_TURNO"),
-                            payload(l)});
-
-            case "historico_totalizacao" -> new Espec("bruto_historico_totalizacao",
-                    new String[] {"arquivo_id", "turno", "payload"},
-                    (arquivoId, l) -> new String[] {
-                            String.valueOf(arquivoId),
-                            l.numero("NR_TURNO"),
-                            payload(l)});
-
-            case "gedai_log" -> new Espec("bruto_gedai_log",
-                    new String[] {"arquivo_id", "uf", "payload"},
-                    (arquivoId, l) -> new String[] {
-                            String.valueOf(arquivoId),
-                            l.texto("SG_UF", "UF"),
-                            payload(l)});
+                            l.numero("QT_BRANCOS", "QT_VOTOS_BRANCOS"),
+                            l.numero("QT_NULOS", "QT_VOTOS_NULOS"),
+                            l.numero("QT_ANULADOS", "QT_VOTOS_ANULADOS_APU_SEP"),
+                            l.numero("NR_LOCAL_VOTACAO"),
+                            l.texto("NM_LOCAL_VOTACAO"),
+                            l.texto("DS_LOCAL_VOTACAO_ENDERECO")});
 
             case "correspondencia" -> new Espec("bruto_correspondencia",
                     new String[] {"arquivo_id", "uf", "turno", "payload"},
