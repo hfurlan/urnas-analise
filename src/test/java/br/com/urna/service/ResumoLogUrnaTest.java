@@ -62,6 +62,24 @@ class ResumoLogUrnaTest {
         assertEquals("02273095", r.serial());
     }
 
+    /** Caso real de MG: bloco binario no meio do log e um TAB trocado por outro caractere. */
+    @Test
+    void aproveitaOuContaLinhaDanificada() {
+        em("16:50:00", "Identificador do eleitor digitado pelo mesário", "Solicita digital. Tentativa [1] de [4]");
+        linha("04/10/2026 16:50:01", "INFO", "VOTA", "Número de tentativas. T\u0001\u0000\u0004");
+        log.append("04/10/2026 16:50:02)INFO\t02273095\tVOTA\tTipo de habilitação do eleitor [biométrica]\tDA99\r\n");
+        log.append("04/10/2026 16:50:03\tINFO)02273095\tVOTA\tEleitor 012345678901 com texto deslocado\tDA99\r\n");
+        em("16:50:04", "Eleitor foi habilitado", "O voto do eleitor foi computado");
+
+        ResumoLogUrna r = ler();
+
+        assertEquals(1, r.porBiometria());
+        assertEquals(1, r.votos());
+        assertEquals("02273095", r.serial());
+        assertEquals(2, r.contagem().get(ResumoLogUrna.LINHA_DANIFICADA));
+        assertFalse(r.contagem().keySet().stream().anyMatch(t -> t.toString().matches(".*[\\d\\p{Cntrl}].*")));
+    }
+
     @Test
     void ignoraEventosDeOutroTurno() {
         linha("25/10/2026 09:00:00", "INFO", "VOTA", "O voto do eleitor foi computado");

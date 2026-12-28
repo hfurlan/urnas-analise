@@ -11,6 +11,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Resumo do log de uma urna (logd.dat: colunas separadas por TAB com data/hora,
@@ -29,6 +31,11 @@ public final class ResumoLogUrna {
     }
 
     private static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+    // nivel, urna, aplicativo e mensagem; caractere de controle so aparece em trecho corrompido
+    private static final Pattern COLUNAS =
+            Pattern.compile("([A-Z]{1,20}) *\\t *(\\d{1,20}) *\\t *([A-Z]{1,20}) *\\t([^\\p{Cntrl}]*)(?:\\t|$)");
+    /** Ha urnas com trechos binarios no meio do log: a linha e contada, sem copiar o conteudo. */
+    static final Tipo LINHA_DANIFICADA = new Tipo("LOG", "DANIFICADO", "Linha fora do formato");
     private static final int MENSAGEM_MAXIMA = 200;
     private static final int FAIXAS_DO_DIA = 96;
 
@@ -71,17 +78,16 @@ public final class ResumoLogUrna {
         ResumoLogUrna r = new ResumoLogUrna();
         Set<String> dias = Set.of(DIA.format(votacao.minusDays(1)), DIA.format(votacao),
                 DIA.format(votacao.plusDays(1)));
-        log.lines().filter(l -> l.length() > 19 && dias.contains(l.substring(0, 10))).forEach(linha -> {
-            String[] c = linha.split("\t", 6);
-            if (c.length < 5) {
+        log.lines().filter(l -> l.length() > 20 && dias.contains(l.substring(0, 10))).forEach(linha -> {
+            LocalDateTime em = dataHora(linha);
+            // a data tem tamanho fixo: a linha se aproveita mesmo com o separador seguinte danificado
+            Matcher m = COLUNAS.matcher(linha).region(20, linha.length());
+            if (em == null || !m.lookingAt()) {
+                r.contagem.merge(LINHA_DANIFICADA, 1, Integer::sum);
                 return;
             }
-            LocalDateTime em = dataHora(c[0]);
-            if (em == null) {
-                return;
-            }
-            r.serial = c[2].trim();
-            r.evento(em, c[1].trim(), c[3].trim(), semIdentificadores(c[4].trim()));
+            r.serial = m.group(2);
+            r.evento(em, m.group(1), m.group(3), semIdentificadores(m.group(4).trim()));
         });
         return r;
     }
