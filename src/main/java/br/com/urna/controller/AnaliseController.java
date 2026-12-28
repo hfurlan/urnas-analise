@@ -1,7 +1,6 @@
 package br.com.urna.controller;
 
 import br.com.urna.repository.AnaliseRepository;
-import br.com.urna.service.ResumoService;
 import br.com.urna.service.analise.ConferenciaTotaisService;
 import br.com.urna.service.analise.LogAnomaliasService;
 import br.com.urna.service.analise.PerfilEstatisticoService;
@@ -25,22 +24,19 @@ public class AnaliseController {
     private final LogAnomaliasService logs;
     private final PerfilEstatisticoService perfil;
     private final AnaliseRepository achados;
-    private final ResumoService resumo;
 
     public AnaliseController(ConferenciaTotaisService conferencia, SanidadeService sanidade,
                              LogAnomaliasService logs, PerfilEstatisticoService perfil,
-                             AnaliseRepository achados, ResumoService resumo) {
+                             AnaliseRepository achados) {
         this.conferencia = conferencia;
         this.sanidade = sanidade;
         this.logs = logs;
         this.perfil = perfil;
         this.achados = achados;
-        this.resumo = resumo;
     }
 
     @PostMapping("/{rotina}/executar")
     public ResponseEntity<Map<String, Object>> executar(@PathVariable String rotina) {
-        resumo.atualizar();
         int total = switch (rotina) {
             case "conferencia-totais" -> conferencia.executar();
             case "sanidade" -> sanidade.executar();

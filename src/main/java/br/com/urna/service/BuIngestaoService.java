@@ -3,14 +3,8 @@ package br.com.urna.service;
 import br.com.urna.domain.ArquivoCatalogo;
 import br.com.urna.repository.BrutoRepository;
 import br.com.urna.repository.CargaRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -18,12 +12,7 @@ import java.util.zip.ZipInputStream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-/**
- * Ingestao do Boletim de Urna normalizado. Fontes:
- *  - zips bweb por UF/turno (CSV por municipio): path principal e completo;
- *  - arquivos bu (JSON) dentro dos pacotes transmitidos: extracao defensiva,
- *    com registro de rejeitados quando a estrutura nao for reconhecida.
- */
+/** Ingestao do Boletim de Urna a partir dos zips bweb por UF/turno (um CSV por municipio). */
 @Service
 public class BuIngestaoService {
 
@@ -39,7 +28,6 @@ public class BuIngestaoService {
     private final JdbcTemplate jdbc;
     private final BrutoRepository bruto;
     private final CargaRepository carga;
-    private final ObjectMapper mapper = new ObjectMapper();
 
     public BuIngestaoService(JdbcTemplate jdbc, BrutoRepository bruto, CargaRepository carga) {
         this.jdbc = jdbc;
@@ -153,102 +141,6 @@ public class BuIngestaoService {
                 numeroInt(l.numero("QT_ANULADOS")),
                 numeroInt(l.numero("QT_ELEI_BIOM_SEM_HABILITACAO")),
                 l.texto("DT_ABERTURA"), l.texto("DT_ENCERRAMENTO"));
-    }
-
-    /**
-     * Entrada bu (JSON) dos pacotes transmitidos: extracao defensiva. Quando a
-     * estrutura nao e reconhecida, o motivo e o trecho inicial ficam registrados
-     * em carga_rejeitado para inspecao (a cobertura completa do BU vem do bweb).
-     */
-    public void ingestarBuJson(ArquivoCatalogo arquivo, InputStream entradaStream, String nomeEntrada) {
-        jdbc.update("delete from bu_voto where arquivo_id = ?", arquivo.id());
-        String texto;
-        try {
-            texto = new String(entradaStream.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(), "bu-json-ilegivel", nomeEntrada, 1);
-            return;
-        }
-        try {
-            JsonNode raiz = mapper.readTree(texto);
-            int votos = contarParesVoto(raiz);
-            boolean temChaveUrna = contemChave(raiz, new String[] {"secao", "zona", "municipio", "urna"});
-            if (votos > 0 && temChaveUrna) {
-                carga.metadado(arquivo.id(), "resumo_ingestao", "bu_json",
-                        "{\"votos_detectados\":" + votos + ",\"entrada\":\"" + nomeEntrada + "\"}");
-            } else {
-                carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(),
-                        "bu-json-estrutura-nao-mapeada",
-                        nomeEntrada + " :: chaves=" + chavesTopo(raiz), 1);
-            }
-        } catch (Exception e) {
-            carga.rejeitar(arquivo.id(), arquivo.camadaCodigo(), "bu-json-invalido",
-                    nomeEntrada + " :: " + e.getMessage(), 1);
-        }
-    }
-
-    private int contarParesVoto(JsonNode no) {
-        int total = 0;
-        if (no.isObject()) {
-            boolean votavel = temCampo(no, "votavel", "candidato", "numero");
-            boolean votos = temCampo(no, "votos", "quantidade", "qt_votos");
-            if (votavel && votos) {
-                total++;
-            }
-        }
-        for (Iterator<Map.Entry<String, JsonNode>> campos = no.fields(); campos.hasNext(); ) {
-            total += contarParesVoto(campos.next().getValue());
-        }
-        if (no.isArray()) {
-            for (JsonNode filho : no) {
-                total += contarParesVoto(filho);
-            }
-        }
-        return total;
-    }
-
-    private boolean contemChave(JsonNode no, String[] termos) {
-        if (no.isObject()) {
-            for (Iterator<String> campos = no.fieldNames(); campos.hasNext(); ) {
-                String campo = campos.next().toLowerCase(Locale.ROOT);
-                for (String termo : termos) {
-                    if (campo.contains(termo)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        for (Iterator<Map.Entry<String, JsonNode>> campos = no.fields(); campos.hasNext(); ) {
-            if (contemChave(campos.next().getValue(), termos)) {
-                return true;
-            }
-        }
-        if (no.isArray()) {
-            for (JsonNode filho : no) {
-                if (contemChave(filho, termos)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean temCampo(JsonNode objeto, String... nomes) {
-        for (Iterator<String> campos = objeto.fieldNames(); campos.hasNext(); ) {
-            String campo = campos.next().toLowerCase(Locale.ROOT);
-            for (String nome : nomes) {
-                if (campo.contains(nome)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private String chavesTopo(JsonNode raiz) {
-        List<String> chaves = new ArrayList<>();
-        raiz.fieldNames().forEachRemaining(chaves::add);
-        return String.join(",", chaves);
     }
 
     private static int zeroSeNulo(Integer valor) {

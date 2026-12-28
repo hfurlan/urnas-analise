@@ -38,13 +38,13 @@ em `http://localhost:8080/actuator/health`.
 curl -X POST 'http://localhost:8080/api/carga/catalogo/atualizar?ano=2026'
 ```
 
-Descobre via CKAN todos os recursos das camadas (CSVs, BU e
-correspondências) e grava o inventário em `carga_arquivo`.
+Descobre via CKAN todos os recursos das camadas (CSVs, correspondências, BU e
+logs das urnas) e grava o inventário em `carga_arquivo`.
 
 ## 4. Executar a carga
 
 A carga é sempre completa: todas as camadas (CSV → correspondências →
-BU), UFs e turnos do ano.
+BU → logs das urnas), UFs e turnos do ano.
 
 ```bash
 curl -X POST 'http://localhost:8080/api/carga/iniciar?ano=2026'
@@ -88,7 +88,7 @@ Quais tabelas cada etapa popula, e por quê, está detalhado na seção 5.
 
 ## 5. Tabelas populadas pela carga
 
-Todas as tabelas abaixo são criadas pelas migrações Flyway (V1 a V11) na
+Todas as tabelas abaixo são criadas pelas migrações Flyway (V1 a V12) na
 primeira execução. A carga é idempotente por arquivo: antes de gravar, cada
 ingestor apaga as linhas daquele `arquivo_id` e reinsere, e a gravação de
 boletins usa upsert por chave natural, então reexecutar um arquivo nunca
@@ -102,7 +102,7 @@ duplica dados.
 | `carga_execucao` | início e fim de cada carga | Uma linha por execução, com ano, contadores de progresso e estado final (`CONCLUIDA`, `PARADA`, `CONCLUIDA_COM_ERROS`, `ABORTADA`) — é o que `/api/carga/status` e `/api/carga/execucoes/{id}` exibem. O índice único parcial `uq_carga_execucao_unica_ativa` (V10) impede duas execuções `EXECUTANDO` ao mesmo tempo, em qualquer quantidade de instâncias da aplicação. |
 | `carga_checkpoint` | após a ingestão confirmada de cada arquivo | Checkpoint por arquivo gravando o contexto pós-ingestão; complementa a retomada. |
 | `carga_metadado` | durante a ingestão | Guarda cabeçalhos CSV detectados e resumos por arquivo (boletins/votos/linhas/entradas), permitindo auditoria sem reler os zips. |
-| `carga_rejeitado` | quando uma linha/entrada não pode ser ingerida | Registra rejeições defensivas com motivo (`zip-sem-csv`, `linha-bweb-sem-chave`, `bu-json-estrutura-nao-mapeada`, `rdv-sem-momentos-reconhecidos` etc.) para inspeção posterior sem interromper a carga. |
+| `carga_rejeitado` | quando uma linha/entrada não pode ser ingerida | Registra rejeições defensivas com motivo (`zip-sem-csv`, `linha-bweb-sem-chave`, `log-ilegivel` etc.) para inspeção posterior sem interromper a carga. |
 
 ### Camadas de dados (tabelas escritas por tipo de arquivo ingerido)
 
@@ -113,30 +113,26 @@ duplica dados.
 | `csv` — partido por munzona | `bruto_votacao_partido_munzona` | Votação agregada por partido; origem da dimensão `partido`. |
 | `csv` — detalhe por seção | `bruto_detalhe_votacao_secao` | Aptos/comparecimento/abstenções/brancos/nulos e local de votação (número, nome, endereço) por seção; usado pela sanidade (comparecimento e votos vs. aptos), pelas dimensões `secao`/`aptos` e por `mv_resumo_comparecimento`. |
 | `csv` — detalhe por munzona | `bruto_detalhe_votacao_munzona` | Mesmos totais agregados por município/zona; comparado com o detalhe por seção na checagem `munzona-inconsistente`. |
-| `correspondencia` | `bruto_correspondencia` | Correspondências esperadas/efetivadas por urna de contingência; a rotina `logs-correspondencias` examina os payloads buscando cenários não efetivados. |
+| `correspondencia` | `bruto_correspondencia` | Correspondências esperadas/efetivadas por urna de contingência; a rotina `logs-correspondencias` usa a efetivada para achar urnas trocadas e votos fora do fluxo normal. |
 | `bu` (zips bweb) | `boletim_urna`, `bu_voto` | Segunda origem da votação: o que cada urna transmitiu. `boletim_urna` tem uma linha por urna/seção/turno (serial, hash do BU, totais, eleitores com biometria não habilitados por ela, abertura e encerramento); `bu_voto` guarda os votos por cargo/votável vinculados ao boletim. É a origem de `mv_resumo_bu_cargo_uf` e do cruzamento CSV × BU. |
-| `transmitidos` — entradas `log` | `urna_log_evento`, `urna_log_resumo` | Eventos individuais de log da urna e o resumo pré-agregado por urna (total de eventos/erros); alimentam as checagens `urna-com-erros` e `evento-anomalo`. |
-| `transmitidos` — entradas `rdv`/`vota` | `rdv_metrica_urna` | Métricas agregadas por urna/cargo extraídas do RDV/VOTA (total de votos, primeiro/último voto, duração, histograma de intervalos e votos por minuto). O bruto do RDV não é retido (economia de disco); a tabela alimenta a checagem `rdv-intervalo-suspeito`. |
-| `transmitidos` — entradas `bu` (JSON) | apenas `carga_metadado`/`carga_rejeitado` | Extração defensiva: a estrutura dos JSONs varia entre eleições, então registra contagem/estrutura para inspeção. A cobertura completa do BU vem da camada `bu` (bweb, tabular e completa). |
+| `transmitidos` — entradas `-log.jez` | `urna_log`, `urna_log_tipo`, `urna_log_evento` | `urna_log` resume cada urna/turno: habilitados com biometria, com digital não reconhecida e sem tentativa de digital, liberações pelo mesário, votos, horários, contagem de cada mensagem e a posição do log, do BU e do RDV originais no zip do TSE. `urna_log_evento` guarda só alertas e erros, em faixas de 15 minutos. |
 
-As linhas `transmitidos` acima descrevem ingestores que hoje **não são
-alimentados**: os pacotes de 2026 somam cerca de 220 GB em `.dat`, `.vsc` e
-`.jez`, e os ingestores só leem JSON. Por isso o catálogo não os inclui, e
-`urna_log_*` e `rdv_metrica_urna` ficam vazias.
+Nenhum identificador é gravado: o log traz o título de eleitor dos mesários, e toda
+sequência de dígitos é trocada por `N` antes da contagem.
 
 ### Tabelas derivadas (atualizadas ao fim da carga e pelos endpoints de resumo/análise)
 
 | Tabela | Quem atualiza | Por quê |
 |---|---|---|
 | `partido`, `candidato`, `municipio`, `zona`, `secao`, `aptos` | `DimensaoService.reconstruir`, executado automaticamente quando a carga conclui sem parada nem erros | Dimensões normalizadas derivadas das brutas (truncadas e reinseridas a cada reconstrução). Permitem navegação analítica por candidato/município/seção sem agregações repetidas. |
-| Visões materializadas `mv_resumo_cargo_uf`, `mv_resumo_candidato_munzona`, `mv_resumo_comparecimento`, `mv_resumo_bu_cargo_uf`, `mv_resumo_origem` | `POST /api/resumo/atualizar` (executado ao fim da carga concluída, antes das rotinas de análise e na geração de relatório) | Agregados consultáveis pelos endpoints `/api/resumo/*`; `mv_resumo_origem` já materializa o cruzamento CSV × BU com a coluna `diferenca_csv_bu`. |
+| Visões materializadas `mv_resumo_cargo_uf`, `mv_resumo_candidato_munzona`, `mv_resumo_comparecimento`, `mv_resumo_bu_cargo_uf`, `mv_resumo_origem` | `POST /api/resumo/atualizar` (executado ao fim da carga concluída) | Agregados consultáveis pelos endpoints `/api/resumo/*`; `mv_resumo_origem` já materializa o cruzamento CSV × BU com a coluna `diferenca_csv_bu`. |
 | `analise_achado` | `POST /api/analise/{rotina}/executar` | Cada rotina apaga os achados anteriores dela mesma e reinsere os recalculados; é a tabela lida por `/api/analise/achados`. |
 | `relatorio` | `POST /api/relatorios/gerar` | Registro do consolidado com os caminhos dos artefatos `relatorio.json`, `achados.csv` e `index.html` gravados em `reports/{id}/`. |
 
 Notas de ordem e dependências:
 
 - o catálogo precede tudo (a execução lê `carga_arquivo`);
-- a ordem das camadas (`csv → correspondencia → bu`) é fixa, dada pelo enum `Camada`;
+- a ordem das camadas (`csv → correspondencia → bu → transmitidos`) é fixa, dada pelo enum `Camada`;
 - cargas paradas ou concluídas com erros não reconstroem dimensões nem refazem as MVs: chame `/api/carga/iniciar` de novo até concluir ou, para ver resumos do que já foi carregado, `POST /api/resumo/atualizar`.
 
 ## 6. Parar e retomar
@@ -146,7 +142,7 @@ curl -X POST http://localhost:8080/api/carga/parar      # parada cooperativa
 curl -X POST 'http://localhost:8080/api/carga/iniciar?ano=2026'   # retoma
 ```
 
-A parada é cooperativa: o arquivo em curso termina. Para retomar, basta iniciar
+A parada é cooperativa: o arquivo em curso termina (nos logs, o lote de 200 urnas). Para retomar, basta iniciar
 de novo: arquivos `INGERIDO` são ignorados, zips já baixados são reutilizados e
 os arquivos em `ERRO` são tentados novamente.
 
@@ -208,7 +204,7 @@ http://localhost:8080/relatorios/arquivos/{id}/index.html
 ## 11. Suítes de teste
 
 ```bash
-mvn test          # unitários (classificador, métricas RDV, regras de sanidade)
+mvn test          # unitários (classificador, leitura do log, regras de sanidade)
 mvn verify         # + integração com Testcontainers (Postgres dedicado por suíte)
 ```
 

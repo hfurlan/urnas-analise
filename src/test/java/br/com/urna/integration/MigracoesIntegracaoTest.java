@@ -28,8 +28,8 @@ class MigracoesIntegracaoTest extends PostgresTestSupport {
                 "bruto_votacao_partido_munzona", "bruto_detalhe_votacao_munzona",
                 "bruto_detalhe_votacao_secao", "bruto_correspondencia",
                 "partido", "candidato", "municipio", "zona", "secao", "aptos",
-                "boletim_urna", "bu_voto", "urna_log_evento", "urna_log_resumo",
-                "rdv_metrica_urna", "analise_achado", "relatorio");
+                "boletim_urna", "bu_voto", "urna_log", "urna_log_tipo", "urna_log_evento",
+                "analise_achado", "relatorio");
         List<String> existentes = jdbc.queryForList(
                 "select table_name from information_schema.tables where table_schema = 'public'",
                 String.class);

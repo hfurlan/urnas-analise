@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  */
 public final class ResourceClassifier {
 
-    private static final Pattern UF_PADRAO = Pattern.compile("_(\\d{4})_([A-Za-z]{2})\\.[Zz][Ii][Pp]");
+    private static final Pattern UF_PADRAO = Pattern.compile("_(\\d{4})(?:_\\d[Tt])?_([A-Za-z]{2})\\.[Zz][Ii][Pp]");
     private static final Pattern UF_PADRAO_BWEB = Pattern.compile("_([A-Za-z]{2})_(\\d{8})");
     private static final Pattern TURNO_PADRAO = Pattern.compile("_(\\d)[Tt]_");
 

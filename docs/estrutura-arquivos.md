@@ -13,7 +13,7 @@ planejamento; a descoberta em tempo de execução é feita pela API CKAN
 |---|---|---|---|
 | `resultados-{ano}` | CSV | CSVs de votação, apuração e relatórios de totalização | 63 |
 | `resultados-{ano}-boletim-de-urna` | BU | Zips `bweb` por UF/turno com o Boletim de Urna em CSV | 112 |
-| `resultados-{ano}-arquivos-transmitidos-para-totalizacao` | TRANSMITIDOS | Pacotes transmitidos contendo BU, LOG, RDV e VOTA (situação "Totalizado") | 56 |
+| `resultados-{ano}-arquivos-transmitidos-para-totalizacao` | TRANSMITIDOS | Pacotes transmitidos; só os logs das urnas são lidos | 56 |
 | `resultados-{ano}-logs-do-sistema-de-preparacao-das-urnas-eletronicas-gedai` | GEDAI | Logs do Gedai por UF/turno | por ano |
 | `resultados-{ano}-correspondencias-esperadas-e-efetivadas-{turno}` | CORRESPONDENCIA | Correspondências esperadas/efetivadas por UF | por turno |
 
@@ -69,26 +69,22 @@ A UF e o turno são extraídos do nome/URL do recurso; o cabeçalho é detectado
 dinamicamente. Linhas sem chave obrigatória vão para `carga_rejeitado`
 (motivo `linha-bweb-sem-chave`) sem interromper a carga.
 
-## 4. Camada TRANSMITIDOS (BU/LOG/RDV/VOTA), fora da carga
+## 4. Camada TRANSMITIDOS (logs das urnas)
 
-Pacote por UF/turno com os arquivos transmitidos para totalização. Em 2026 são
-cerca de 220 GB, com entradas `-bu.dat`, `-rdv.dat` e `-vota.vsc` (binário) e
-`-log.jez` (zip com o log). Os ingestores existentes só leem JSON, por isso o
-catálogo não inclui esse dataset. O roteador, caso volte a ser usado, encaminha
-cada arquivo pelo nome:
+Pacote por UF/turno (`bu_imgbu_logjez_rdv_vscmr_{ano}_{turno}t_{UF}.zip`; SP passa de
+25 GB, em zip64). Cada seção tem cinco entradas, com o prefixo
+`o{pleito:5}{uf}{municipio:5}{zona:4}{secao:4}`:
 
-- entradas contendo `bu` e terminando em `.json` → parser BU defensivo. A
-  estrutura interna muda entre eleições; quando não reconhecida, o arquivo é
-  registrado em `carga_rejeitado` (`bu-json-estrutura-nao-mapeada`) com as
-  chaves de topo para inspeção. A cobertura completa do BU vem da camada
-  `bweb`, que é tabular e completa;
-- entradas contendo `log` → parser de eventos: objetos com campo de data/hora e
-  campo descritivo geram linhas em `urna_log_evento` e o resumo por urna em
-  `urna_log_resumo` (total de eventos, total de erros por menção a "erro");
-- entradas contendo `rdv` ou `vota` → extração **somente de métricas
-  agregadas** por urna/cargo em `rdv_metrica_urna`: total de votos, primeiro e
-  último voto, duração, histograma de intervalos entre votos (0-1s, 1-3s,
-  3-10s, 10s+) e votos por minuto. O bruto nunca é retido por padrão.
+| Entrada | Conteúdo | Uso |
+|---|---|---|
+| `-log.jez` | zip com `logd.dat` (e, às vezes, `.jez` de antes de uma troca) | lido por Range e resumido em `urna_log` |
+| `-bu.dat`, `-rdv.dat` | boletim e registro digital do voto, em ASN.1 | só a posição é gravada |
+| `-imgbu.dat`, `-vota.vsc` | imagem do boletim e assinaturas | ignorados |
+
+`logd.dat` é texto Latin-1 separado por TAB: data/hora, nível, serial da urna,
+aplicativo, mensagem e hash. Cobre a urna desde a preparação, e o do 2º turno repete o
+1º; por isso só entram eventos da data da votação (um dia de folga). Um atendimento vai
+de `Identificador do eleitor digitado pelo mesário` até `O voto do eleitor foi computado`.
 
 ## 5. Camada CORRESPONDENCIA
 
@@ -96,8 +92,9 @@ CSVs por UF/turno, em um dataset por turno. Cada linha é preservada
 integralmente em payload jsonb em `bruto_correspondencia` (correspondências
 esperadas/efetivadas). Os logs do Gedai não são carregados.
 
-As rotinas de análise examinam esses payloads por padrões textuais (por
-exemplo, correspondências não efetivadas).
+Na efetivada, `TP_DIVERGENCIA = 'C'` indica urna (carga) diferente da esperada, e
+`CD_ORIGEM_VOTO` diz de onde veio o voto: `U` urna da seção, `C` sistema de apuração,
+`R`/`B` boletim recuperado.
 
 ## 6. Tabelas de controle
 

@@ -12,9 +12,6 @@ import org.springframework.stereotype.Service;
  * Atualizacao do inventario de carga a partir do catalogo CKAN do TSE.
  * Os slugs base sao derivados do ano; os de correspondencias (um por turno) sao
  * descobertos via package_search.
- *
- * Os pacotes transmitidos ficam fora: sao cerca de 220 GB em formatos binarios
- * (.dat, .vsc, .jez) que os ingestores, escritos para JSON, nao interpretam.
  */
 @Service
 public class CatalogoService {
@@ -31,6 +28,7 @@ public class CatalogoService {
         int total = 0;
         total += carregarDataset("resultados-" + ano, ano);
         total += carregarDataset("resultados-" + ano + "-boletim-de-urna", ano);
+        total += carregarDataset("resultados-" + ano + "-arquivos-transmitidos-para-totalizacao", ano);
 
         for (String slug : buscarSlugs(ano, "correspondencia")) {
             total += carregarDataset(slug, ano);

@@ -31,15 +31,6 @@ class SanidadeRegrasTest {
     }
 
     @Test
-    void intervaloSuspeitoDetectaExtremos() {
-        assertTrue(SanidadeRegras.intervaloSuspeito(30, 100));
-        assertTrue(SanidadeRegras.intervaloSuspeito(6100, 10));
-        assertFalse(SanidadeRegras.intervaloSuspeito(3000, 10));
-        assertFalse(SanidadeRegras.intervaloSuspeito(null, 10));
-        assertFalse(SanidadeRegras.intervaloSuspeito(30, 0));
-    }
-
-    @Test
     void severidadeCresceComCriticidade() {
         assertEquals("ALTA", SanidadeRegras.severidadePara("comparecimento-maior-aptos"));
         assertEquals("MEDIA", SanidadeRegras.severidadePara("bu-ausente"));

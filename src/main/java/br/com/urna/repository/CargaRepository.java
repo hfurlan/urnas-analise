@@ -107,7 +107,7 @@ public class CargaRepository {
     public void apagarTudo() {
         jdbc.update("""
                 truncate table
-                    bu_voto, boletim_urna, urna_log_evento, urna_log_resumo, rdv_metrica_urna,
+                    bu_voto, boletim_urna, urna_log_evento, urna_log, urna_log_tipo,
                     bruto_votacao_secao, bruto_votacao_candidato_munzona, bruto_votacao_partido_munzona,
                     bruto_detalhe_votacao_munzona, bruto_detalhe_votacao_secao, bruto_correspondencia,
                     candidato, partido, municipio, zona, secao, aptos,

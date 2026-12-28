@@ -72,6 +72,18 @@ class ResourceClassifierTest {
     }
 
     @Test
+    void extraiUfETurnoDoPacoteTransmitidoReal() {
+        TipoRecurso tipo = ResourceClassifier.classificar(
+                "resultados-2026-arquivos-transmitidos-para-totalizacao",
+                "AC - Arquivos transmitidos para totalização - Segundo turno",
+                "https://cdn.tse.jus.br/estatistica/sead/eleicoes/eleicoes2026/arqurnatot/"
+                        + "bu_imgbu_logjez_rdv_vscmr_2026_2t_AC.zip");
+        assertEquals(Camada.TRANSMITIDOS, tipo.camada());
+        assertEquals("AC", tipo.uf());
+        assertEquals(2, tipo.turno());
+    }
+
+    @Test
     void classificaTransmitidosGedaiCorrespondenciasPorDataset() {
         assertEquals(Camada.TRANSMITIDOS, ResourceClassifier.classificar(
                 "resultados-2026-arquivos-transmitidos-para-totalizacao",

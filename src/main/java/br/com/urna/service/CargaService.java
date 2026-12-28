@@ -1,6 +1,7 @@
 package br.com.urna.service;
 
 import br.com.urna.domain.ArquivoCatalogo;
+import br.com.urna.domain.Camada;
 import br.com.urna.repository.CargaRepository;
 import br.com.urna.repository.CatalogoRepository;
 import java.io.InputStream;
@@ -35,7 +36,7 @@ public class CargaService {
     private final DownloadService download;
     private final CsvIngestaoService csv;
     private final BuIngestaoService bu;
-    private final TransmitidosIngestaoService transmitidos;
+    private final LogUrnaService logs;
     private final DimensaoService dimensao;
     private final ResumoService resumo;
     private final Executor executor;
@@ -45,14 +46,14 @@ public class CargaService {
 
     public CargaService(CatalogoRepository catalogo, CargaRepository carga, DownloadService download,
                         CsvIngestaoService csv, BuIngestaoService bu,
-                        TransmitidosIngestaoService transmitidos, DimensaoService dimensao,
+                        LogUrnaService logs, DimensaoService dimensao,
                         ResumoService resumo, @Qualifier("cargaExecutor") Executor executor) {
         this.catalogo = catalogo;
         this.carga = carga;
         this.download = download;
         this.csv = csv;
         this.bu = bu;
-        this.transmitidos = transmitidos;
+        this.logs = logs;
         this.dimensao = dimensao;
         this.resumo = resumo;
         this.executor = executor;
@@ -82,7 +83,7 @@ public class CargaService {
     private void executar(long execucao, int ano, List<ArquivoCatalogo> pendentes) {
         String estadoFinal = CONCLUIDA_COM_ERROS;
         try {
-            String estadoArquivos = carregarArquivos(execucao, pendentes);
+            String estadoArquivos = carregarArquivos(execucao, ano, pendentes);
             if (CONCLUIDA.equals(estadoArquivos)) {
                 log.info("reconstruindo dimensoes e resumos da eleicao {} (execucao {})", ano, execucao);
                 dimensao.reconstruir(ano);
@@ -98,26 +99,38 @@ public class CargaService {
         }
     }
 
-    private String carregarArquivos(long execucao, List<ArquivoCatalogo> pendentes) {
+    private String carregarArquivos(long execucao, int ano, List<ArquivoCatalogo> pendentes) {
         int concluidos = 0;
         for (ArquivoCatalogo arquivo : pendentes) {
             if (pararSolicitado.get()) {
                 log.info("carga parada a pedido (execucao {})", execucao);
                 return PARADA;
             }
-            if (carregarArquivo(execucao, arquivo)) {
+            if (carregarArquivo(execucao, ano, arquivo)) {
                 concluidos++;
                 carga.registrarProgresso(execucao, concluidos);
                 log.info("arquivo concluido: {} [{}] ({}/{} da execucao {})",
                         arquivo.nome(), arquivo.camadaCodigo(), concluidos, pendentes.size(), execucao);
             }
         }
+        if (pararSolicitado.get() && concluidos < pendentes.size()) {
+            return PARADA;
+        }
         return concluidos == pendentes.size() ? CONCLUIDA : CONCLUIDA_COM_ERROS;
     }
 
     /** Baixa e ingere um arquivo; em falha, registra o erro e devolve false para a carga seguir. */
-    private boolean carregarArquivo(long execucao, ArquivoCatalogo arquivo) {
+    private boolean carregarArquivo(long execucao, int ano, ArquivoCatalogo arquivo) {
         try {
+            if (arquivo.camada() == Camada.TRANSMITIDOS) {
+                // lidos direto no TSE, sem baixar o pacote
+                if (!logs.ingerir(arquivo, ano, pararSolicitado::get)) {
+                    return false;
+                }
+                catalogo.registrarIngerido(arquivo.id());
+                carga.checkpoint(execucao, arquivo.id(), 1, "{\"estado\":\"INGERIDO\"}");
+                return true;
+            }
             if (!download.garantirBaixado(arquivo)) {
                 return false; // o motivo ja foi registrado pelo DownloadService
             }
@@ -140,15 +153,14 @@ public class CargaService {
             switch (arquivo.camada()) {
                 case CSV, CORRESPONDENCIA -> csv.ingestarZipCsv(arquivo, in);
                 case BU -> bu.ingestarZipBweb(arquivo, in);
-                case TRANSMITIDOS -> transmitidos.ingestarZip(arquivo, in);
-                case LOG -> throw new IllegalStateException("camada sem ingestor: " + arquivo.camada());
+                case TRANSMITIDOS, LOG -> throw new IllegalStateException("camada sem ingestor: " + arquivo.camada());
             }
         }
     }
 
     public void parar() {
         pararSolicitado.set(true);
-        log.info("parada cooperativa solicitada: a carga sera interrompida no proximo arquivo");
+        log.info("parada cooperativa solicitada: a carga sera interrompida no proximo arquivo ou lote de logs");
     }
 
     public Map<String, Object> status() {
