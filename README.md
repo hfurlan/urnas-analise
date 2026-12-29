@@ -5,6 +5,22 @@ Aplicação Spring Boot 4 (Java 25) que baixa os dados públicos das urnas do TS
 diretório montado) e expõe endpoints para carga, resumo, reinício, rotinas de
 análise/anomalia e geração de relatórios em JSON, CSV e HTML navegável.
 
+## Resultado por eleição
+
+| Eleição | Status | Execução | Ressalvas |
+|---|---|---|---|
+| 2026 – 1º turno | ✅ **Aprovado com ressalvas** | 29/12/2026 | 2 diferenças entre log e boletim (15 e 36 votos) a investigar; 31 boletins sem log de urna (29 no exterior, 2 em MG) |
+| 2026 – 2º turno | ✅ **Aprovado com ressalvas** | 29/12/2026 | 2 diferenças entre log e boletim (13 e 36 votos) a investigar; 29 boletins sem log de urna (todos no exterior) |
+
+**Aprovado** quer dizer que a carga nacional terminou completa e que as
+conferências automáticas (sanidade, CSV × boletim por UF, seção × zona e log ×
+boletim) não apontaram divergência relevante sem explicação. **Com ressalvas**
+indica casos pontuais ainda em aberto.
+
+O status vale só para o turno indicado e para os dados públicos do TSE na data da
+execução. É o resultado das conferências deste projeto, não uma auditoria
+oficial nem prova de ausência de fraude.
+
 ## Estrutura
 
 ```
