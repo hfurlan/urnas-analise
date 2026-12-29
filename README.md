@@ -5,6 +5,24 @@ Aplicação Spring Boot 4 (Java 25) que baixa os dados públicos das urnas do TS
 diretório montado) e expõe endpoints para carga, resumo, reinício, rotinas de
 análise/anomalia e geração de relatórios em JSON, CSV e HTML navegável.
 
+## Resultado por eleição
+
+| Eleição | Status | Execução | Observações |
+|---|---|---|---|
+| 2026 – 1º turno | ✅ **Aprovado** | 29/12/2026 | 2 seções com log parcial por troca de urna; 31 boletins sem log de urna (29 no exterior, 2 em MG) |
+| 2026 – 2º turno | ✅ **Aprovado** | 29/12/2026 | 2 seções com log parcial por troca de urna; 29 boletins sem log de urna (todos no exterior) |
+
+**Aprovado** quer dizer que a carga nacional terminou completa e que as
+conferências automáticas (sanidade, CSV × boletim por UF, seção × zona e log ×
+boletim) não apontaram divergência relevante sem explicação. As observações
+indicam onde falta log: nesses votos não dá para conferir como o eleitor foi
+identificado. Nas seções com log parcial, a votação começou em uma urna, foi
+retomada em outra, e o pacote do TSE não traz o log do primeiro trecho.
+
+O status vale só para o turno indicado e para os dados públicos do TSE na data da
+execução. É o resultado das conferências deste projeto, não uma auditoria
+oficial nem prova de ausência de fraude.
+
 ## Estrutura
 
 ```
@@ -87,8 +105,11 @@ Rotinas de análise:
 
 - **`conferencia-totais`** — confere totais de votos entre origens:
   `divergencia-csv-bu` (votos por cargo/turno/UF/votável somando BUs vs. CSV de
-  votação por seção; severidade ALTA) e `divergencia-secao-munzona` (votação por
-  seção vs. votação por candidato em município/zona; MEDIA).
+  votação por seção; severidade ALTA), `divergencia-secao-munzona` (votação por
+  seção vs. votação por candidato em município/zona; MEDIA),
+  `votos-sem-candidato-valido` (números que deixaram de ser candidatos; o TSE os
+  conta como nulos técnicos; INFO) e `cargo-so-no-boletim` (eleição local fora do
+  CSV do TSE, como o conselho distrital de Fernando de Noronha; INFO).
 - **`sanidade`** — regras de plausibilidade por seção/urna:
   `comparecimento-maior-aptos`; `votos-maiores-aptos` e
   `votos-diferentes-comparecimento` (por cargo, considerando dois votos por eleitor
