@@ -87,8 +87,11 @@ Rotinas de análise:
 
 - **`conferencia-totais`** — confere totais de votos entre origens:
   `divergencia-csv-bu` (votos por cargo/turno/UF/votável somando BUs vs. CSV de
-  votação por seção; severidade ALTA) e `divergencia-secao-munzona` (votação por
-  seção vs. votação por candidato em município/zona; MEDIA).
+  votação por seção; severidade ALTA), `divergencia-secao-munzona` (votação por
+  seção vs. votação por candidato em município/zona; MEDIA),
+  `votos-sem-candidato-valido` (números que deixaram de ser candidatos; o TSE os
+  conta como nulos técnicos; INFO) e `cargo-so-no-boletim` (eleição local fora do
+  CSV do TSE, como o conselho distrital de Fernando de Noronha; INFO).
 - **`sanidade`** — regras de plausibilidade por seção/urna:
   `comparecimento-maior-aptos`; `votos-maiores-aptos` e
   `votos-diferentes-comparecimento` (por cargo, considerando dois votos por eleitor

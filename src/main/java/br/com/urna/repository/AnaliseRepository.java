@@ -43,10 +43,11 @@ public class AnaliseRepository {
             filtros.append(" and tipo = ? ");
             args.add(tipo);
         }
+        args.add(limiteFinal);
         return jdbc.queryForList("""
                 select * from analise_achado""" + filtros + """
                  order by array_position(array['ALTA', 'MEDIA', 'INFO'], severidade::text), diferenca desc nulls last, id
-                limit """ + limiteFinal, args.toArray());
+                limit ?""", args.toArray());
     }
 
     public List<Map<String, Object>> resumoAchados() {

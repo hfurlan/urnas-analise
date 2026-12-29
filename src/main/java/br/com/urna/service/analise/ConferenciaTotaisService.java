@@ -33,14 +33,20 @@ public class ConferenciaTotaisService {
 
     private int compararOrigemCsvBu() {
         List<Map<String, Object>> divergencias = jdbc.queryForList("""
-                select uf, turno, cd_cargo, nr_votavel, nm_votavel,
-                       qt_votos_csv, qt_votos_bu, diferenca_csv_bu
-                from mv_resumo_origem
-                where coalesce(diferenca_csv_bu, 1) <> 0
-                   or qt_votos_csv is null or qt_votos_bu is null
+                select * from (
+                    select uf, turno, cd_cargo, nr_votavel, nm_votavel,
+                           qt_votos_csv, qt_votos_bu, diferenca_csv_bu,
+                           bool_or(qt_votos_csv is not null)
+                               over (partition by uf, turno, cd_cargo) as cargo_no_csv
+                    from mv_resumo_origem
+                ) o
+                where diferenca_csv_bu <> 0
                 """);
         for (Map<String, Object> d : divergencias) {
-            achados.registrar(ROTINA, "divergencia-csv-bu", "ALTA",
+            // eleicao local realizada junto (ex.: conselho distrital), que o TSE nao inclui no CSV
+            boolean cargoNoCsv = Boolean.TRUE.equals(d.get("cargo_no_csv"));
+            achados.registrar(ROTINA, cargoNoCsv ? "divergencia-csv-bu" : "cargo-so-no-boletim",
+                    cargoNoCsv ? "ALTA" : "INFO",
                     texto(d.get("uf")), null, null, null, null,
                     inteiro(d.get("turno")), inteiro(d.get("cd_cargo")),
                     texto(d.get("nm_votavel")),
@@ -51,29 +57,39 @@ public class ConferenciaTotaisService {
         return divergencias.size();
     }
 
+    /**
+     * O arquivo por municipio/zona so tem candidatos: brancos (95), nulos (96) e
+     * votos de legenda (numero de 2 digitos para deputado) ficam de fora. Quem
+     * deixou de ser candidato tambem nao aparece nele: o TSE conta esses votos
+     * como nulos tecnicos.
+     */
     private int compararSecaoMunzona() {
         List<Map<String, Object>> divergencias = jdbc.queryForList("""
                 with secao as (
                     select uf, turno, cd_cargo, nr_votavel as nr_candidato, sum(qt_votos) as votos
-                    from bruto_votacao_secao group by uf, turno, cd_cargo, nr_votavel
+                    from bruto_votacao_secao
+                    where nr_votavel not in ('95', '96')
+                      and not (cd_cargo in (6, 7, 8) and length(nr_votavel) = 2)
+                    group by uf, turno, cd_cargo, nr_votavel
                 ), munzona as (
                     select uf, turno, cd_cargo, nr_candidato, sum(qt_votos) as votos
                     from bruto_votacao_candidato_munzona group by uf, turno, cd_cargo, nr_candidato
                 )
-                select coalesce(s.uf, m.uf) as uf, coalesce(s.turno, m.turno) as turno,
-                       coalesce(s.cd_cargo, m.cd_cargo) as cd_cargo,
-                       coalesce(s.nr_candidato, m.nr_candidato) as nr_candidato,
-                       s.votos as votos_secao, m.votos as votos_munzona
-                from secao s
-                full outer join munzona m
-                      on m.uf = s.uf and m.turno = s.turno and m.cd_cargo = s.cd_cargo
-                     and m.nr_candidato = s.nr_candidato
-                where coalesce(s.votos, -1) <> coalesce(m.votos, -1)
+                select * from (
+                    select uf, turno, cd_cargo, nr_candidato,
+                           s.votos as votos_secao, m.votos as votos_munzona,
+                           bool_or(m.votos is not null) over (partition by uf, turno, cd_cargo) as cargo_no_munzona
+                    from secao s
+                    full outer join munzona m using (uf, turno, cd_cargo, nr_candidato)
+                ) c
+                where coalesce(votos_secao, 0) <> coalesce(votos_munzona, 0)
                 """);
         for (Map<String, Object> d : divergencias) {
             Double secao = decimal(d.get("votos_secao"));
             Double munzona = decimal(d.get("votos_munzona"));
-            achados.registrar(ROTINA, "divergencia-secao-munzona", "MEDIA",
+            boolean semCandidato = munzona == null && Boolean.TRUE.equals(d.get("cargo_no_munzona"));
+            achados.registrar(ROTINA, semCandidato ? "votos-sem-candidato-valido" : "divergencia-secao-munzona",
+                    semCandidato ? "INFO" : "MEDIA",
                     texto(d.get("uf")), null, null, null, null,
                     inteiro(d.get("turno")), inteiro(d.get("cd_cargo")),
                     texto(d.get("nr_candidato")), secao, munzona,

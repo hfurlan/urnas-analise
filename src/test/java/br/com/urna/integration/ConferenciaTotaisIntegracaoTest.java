@@ -113,6 +113,36 @@ class ConferenciaTotaisIntegracaoTest extends PostgresTestSupport {
         assertEquals(1.0, ((Number) achado.get("diferenca")).doubleValue());
     }
 
+    /** Situacoes normais nos arquivos de 2026: nenhuma e divergencia. */
+    @Test
+    void brancosNulosLegendaECandidatoInvalidadoNaoSaoDivergencia() {
+        popularDadosIguais();
+        for (String[] voto : new String[][] {{"1", "95"}, {"1", "96"}, {"7", "10"}, {"1", "28"}}) {
+            jdbc.update("""
+                    insert into bruto_votacao_secao (arquivo_id, uf, cd_municipio, nr_zona, nr_secao, turno,
+                            cd_cargo, nr_votavel, nm_votavel, qt_votos)
+                    values (?, 'MG', 43100, 1, 10, 1, ?::integer, ?, 'x', 2)
+                    """, ARQUIVO_CSV, voto[0], voto[1]);
+            votoNoBoletim(Integer.parseInt(voto[0]), voto[1]);
+        }
+        votoNoBoletim(25, "195");
+        resumo.atualizar();
+
+        conferencia.executar();
+
+        assertEquals("cargo-so-no-boletim INFO 25,votos-sem-candidato-valido INFO 1", jdbc.queryForObject("""
+                select string_agg(tipo || ' ' || severidade || ' ' || cd_cargo, ',' order by tipo)
+                from analise_achado
+                """, String.class));
+    }
+
+    private void votoNoBoletim(int cargo, String votavel) {
+        jdbc.update("""
+                insert into bu_voto (boletim_id, arquivo_id, cd_cargo, nr_votavel, nm_votavel, qt_votos)
+                select id, arquivo_id, ?, ?, 'x', 2 from boletim_urna where arquivo_id = ?
+                """, cargo, votavel, ARQUIVO_BU);
+    }
+
     @Test
     void ausenciaDeCamadaMunzonaGeraAchadoDeDivergencia() {
         jdbc.update("""
