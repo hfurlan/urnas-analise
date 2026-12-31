@@ -39,6 +39,23 @@ src/main/java/br/com/urna
 Documentação de estrutura dos arquivos do TSE: `docs/estrutura-arquivos.md`.
 Procedimento de carga passo a passo: `docs/procedimento-carga.md`.
 
+## Espaço em disco
+
+Para processar a eleição de 2026 completa (dois turnos, todos os estados e o
+exterior), reserve **50 GB livres**:
+
+| Item | Espaço | Observação |
+|---|---|---|
+| Banco Postgres (`dados/postgres`) | 29 GB | medido ao fim da carga; votação por seção (12 GB) e votos dos boletins (8,5 GB) são as maiores tabelas |
+| WAL do Postgres | até cerca de 4 GB | `max_wal_size` do `docker-compose.yml` |
+| Zip em processamento (`staging/`) | até 1,3 GB | um por vez, removido após a ingestão; o maior é o boletim de SP |
+| Margem livre exigida | 10 GB | abaixo disso novos downloads são bloqueados (`urna.marca-agua-bytes`) |
+| Arquivos temporários do Postgres | restante | estimativa, não medida: consultas e visões materializadas |
+
+Depois da carga ficam ocupados cerca de 31 GB. Com `urna.manter-zips=true`, some
+8,5 GB. Os logs das urnas são lidos direto do TSE, sem baixar os pacotes. Os
+relatórios ocupam cerca de 2 MB cada.
+
 ## Quickstart
 
 ```bash
